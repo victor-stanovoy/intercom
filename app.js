@@ -48,6 +48,9 @@ const audioEls = new Map();          // identity -> [{el, track, zone}]
 const audioTracks = new Map();       // identity -> remote audio track
 const zoneAddr = {};                 // sender identity -> zone names addressed on this hub
 let talking = false;
+let duck = false, duckTimer = null;  // open mic is paused while someone else is heard (prevents feedback loops)
+let outDevs = [];                    // audio outputs available right now: [{deviceId, label}]
+let mountedSig = '';                 // which outputs the playing audio was built for
 
 /* ---------------- tabs ---------------- */
 function showTab(n){
@@ -63,7 +66,12 @@ const textFields = {lkUrl:'', lkRoom:'', lkKey:'', lkSecret:'', lkToken:'', devN
 for(const [id, def] of Object.entries(textFields)) $(id).value = store.get(id, def);
 for(const id of ['optMic','optCam','optPlay','optTts','optChime','optOpen','optWake','optAuto','optHub','latch']) $(id).checked = store.get(id, $(id).checked);
 for(const id of [...Object.keys(textFields)]) $(id).addEventListener('change', () => store.set(id, $(id).value.trim()));
-for(const id of ['optMic','optCam','optPlay','optTts','optChime','optOpen','optWake','optAuto','optHub','latch']) $(id).addEventListener('change', () => { store.set(id, $(id).checked); if(id === 'optPlay') applyAllAudio(); if(id === 'optHub'){ remountAll(); pushMeta(); } });
+for(const id of ['optMic','optCam','optPlay','optTts','optChime','optOpen','optWake','optAuto','optHub','latch']) $(id).addEventListener('change', () => {
+  store.set(id, $(id).checked);
+  if(id === 'optPlay') applyAllAudio();
+  if(id === 'optHub'){ remountAll(); pushMeta(); }
+  if((id === 'optHub' || id === 'optOpen') && room){ updateHint(); syncMic(); }
+});
 const setStatus = (t, bad) => {
   for(const id of ['status', 'talkStatus']){ const el = $(id); el.textContent = t || ''; el.style.color = bad ? 'var(--red)' : ''; }
   if(!$('join').hidden && t){ $('joinMsg').textContent = t; $('joinMsg').style.color = bad ? 'var(--red)' : ''; if(bad){ $('joinBtn').textContent = 'Try again'; $('joinBtn').hidden = false; } }
@@ -79,17 +87,41 @@ async function loadDevices(ask){
   try{ list = await navigator.mediaDevices.enumerateDevices(); }catch{}
   const fill = (sel, kind, key) => {
     const el = $(sel), saved = store.get(key, '');
-    el.innerHTML = '<option value="">Default</option>' + list.filter(d => d.kind === kind).map(d => `<option value="${esc(d.deviceId)}">${esc(d.label || kind)}</option>`).join('');
+    el.innerHTML = '<option value="">Default</option>' + list.filter(d => d.kind === kind && d.deviceId).map(d => `<option value="${esc(d.deviceId)}">${esc(d.label || kind)}</option>`).join('');
     el.value = saved; if(el.value !== saved) el.value = '';
-    el.onchange = () => { store.set(key, el.value); if(room) room.switchActiveDevice(kind, el.value || 'default').catch(e => setStatus('Device: ' + e.message, true)); if(kind === 'audiooutput') applyAllSinks(); };
+    // the output is routed by this app (see mountAudio), so LiveKit is only told about microphone and camera changes
+    el.onchange = () => { store.set(key, el.value); if(room && kind !== 'audiooutput') room.switchActiveDevice(kind, el.value || 'default').catch(e => setStatus('Device: ' + e.message, true)); if(kind === 'audiooutput') applyAllSinks(); };
   };
   fill('selMic', 'audioinput', 'selMic'); fill('selCam', 'videoinput', 'selCam'); fill('selSpk', 'audiooutput', 'selSpk');
   if(!list.some(d => d.kind === 'audiooutput')) $('selSpk').innerHTML = '<option value="">Default (browser cannot switch output)</option>';
-  renderZones(list);
+  outDevs = list.filter(d => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications').map(d => ({deviceId:d.deviceId, label:d.label || ''}));
+  renderZones();
 }
-try{ navigator.mediaDevices.addEventListener('devicechange', () => loadDevices(false)); }catch{}
-$('refreshDev').onclick = () => loadDevices(true);
+// Bluetooth speakers and headsets connect and drop at any time: rebuild the outputs when the device list changes
+async function refreshOutputs(force){
+  await loadDevices(false);
+  if(force || outSig() !== mountedSig){ remountAll(); pushMeta(); }
+  if(room) talkChain = talkChain.then(recoverMic);
+}
+let devTimer = null;
+try{ navigator.mediaDevices.addEventListener('devicechange', () => { clearTimeout(devTimer); devTimer = setTimeout(() => refreshOutputs(false), 700); }); }catch{}
+$('refreshDev').onclick = async () => { await loadDevices(true); if(room){ remountAll(); pushMeta(); } };
 loadDevices(false);
+
+// if the active microphone vanished (for example a Bluetooth headset switched off), pick up the default one again
+async function recoverMic(){
+  const lp = room?.localParticipant;
+  if(!lp || !LK || !$('optMic').checked) return;
+  try{
+    const pub = lp.getTrackPublication?.(LK.Track.Source.Microphone);
+    const mt = pub?.track?.mediaStreamTrack;
+    if(!mt || mt.readyState !== 'ended') return;
+    await lp.unpublishTrack(pub.track, true);
+    await lp.setMicrophoneEnabled(true);
+    if(!micOn()) await lp.setMicrophoneEnabled(false);
+    setStatus('Microphone reconnected');
+  }catch(e){ setStatus('Microphone: ' + e.message, true); }
+}
 
 /* ---------------- sound ---------------- */
 let actx = null;
@@ -123,11 +155,11 @@ async function connect(){
   try{
     if(!token) token = await forgeToken(key, secret, $('lkRoom').value.trim() || 'house', slug($('devName').value) + '-' + deviceId.slice(0, 4), $('devName').value.trim(), 30);
     tone([]);                                         // unlock audio on this gesture
+    // No audioOutput option here on purpose: this app picks the speaker(s) itself, LiveKit must not move them.
     room = new LK.Room({
       adaptiveStream:true, dynacast:true,
-      audioCaptureDefaults:{echoCancellation:true, noiseSuppression:true, autoGainControl:true, deviceId:store.get('selMic', '') || undefined},
-      videoCaptureDefaults:{deviceId:store.get('selCam', '') || undefined, resolution:LK.VideoPresets.h360},
-      audioOutput:{deviceId:store.get('selSpk', '') || undefined}
+      audioCaptureDefaults:{echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1, deviceId:store.get('selMic', '') || undefined},
+      videoCaptureDefaults:{deviceId:store.get('selCam', '') || undefined, resolution:LK.VideoPresets.h360}
     });
     wireRoom(room);
     await room.connect(url, token);
@@ -136,7 +168,7 @@ async function connect(){
     try{ lp.setName?.($('devName').value); lp.setMetadata?.(metaObj()); }catch{}
     if($('optMic').checked){
       await lp.setMicrophoneEnabled(true).catch(e => setStatus('Microphone: ' + e.message, true));
-      if(!$('optOpen').checked) await lp.setMicrophoneEnabled(false);
+      if(!micOn()) await lp.setMicrophoneEnabled(false);
     }
     if($('optCam').checked) await lp.setCameraEnabled(true).catch(e => setStatus('Camera: ' + e.message, true));
     onConnected();
@@ -158,10 +190,12 @@ function onConnected(){
   clearInterval(heartbeat); heartbeat = setInterval(() => registerDevice(true), 30000);
   $('join').hidden = true; $('soundBtn').hidden = room.canPlaybackAudio;
   grabWake(); refreshGate(); showTab('talk');
+  refreshOutputs(false);                              // speaker names only appear once the browser has allowed the microphone
 }
 
 async function disconnect(){
   clearInterval(heartbeat);
+  clearTimeout(duckTimer); duck = false;
   await registerDevice(false);
   try{ await room?.disconnect(); }catch{}
   for(const id of [...audioEls.keys()]) unmountAudio(id);
@@ -183,9 +217,17 @@ function showPeers(){
   const n = room.remoteParticipants.size;
   setStatus('Room "' + room.name + '" / ' + (n ? n + (n === 1 ? ' other device' : ' other devices') + ' online' : 'no other devices yet'));
 }
+// a hub never keeps its microphone open: its own speakers would feed straight back into it
+const hubOn = () => $('optHub').checked;
+const openMic = () => $('optOpen').checked && !hubOn();
+const micOn = () => $('optMic').checked && (talking || (openMic() && !duck));
+function syncMic(){
+  if(!room) return;
+  talkChain = talkChain.then(() => room && room.localParticipant.setMicrophoneEnabled(micOn())).catch(e => setStatus('Microphone: ' + e.message, true));
+}
 function updateHint(){
   $('pttHint').textContent = !$('optMic').checked ? 'MICROPHONE IS OFF IN SETUP'
-    : $('optOpen').checked ? 'OPEN MIC ACTIVE' : $('latch').checked ? 'TAP TO START / STOP' : 'PRESS AND HOLD';
+    : openMic() ? 'OPEN MIC ACTIVE' : $('latch').checked ? 'TAP TO START / STOP' : 'PRESS AND HOLD';
 }
 $('latch').addEventListener('change', () => { if(room) updateHint(); });
 
@@ -201,56 +243,97 @@ document.addEventListener('visibilitychange', () => { if(document.visibilityStat
 function myId(){ return room?.localParticipant?.identity; }
 function audioAllowed(id){
   if(!$('optPlay').checked || muted.has(id)) return false;
+  if(talking) return false;                           // half duplex: while I talk, my speakers are silent so they cannot echo into my mic
   const a = addressed[id];
   return !(Array.isArray(a) && !a.includes(myId()));
 }
 function applyAudio(id){
-  const zs = zoneAddr[id];
-  (audioEls.get(id) || []).forEach(o => { o.el.muted = !audioAllowed(id) || (Array.isArray(zs) && o.zone !== null && !zs.includes(o.zone)); });
+  const zs = zoneAddr[id], ok = audioAllowed(id);
+  (audioEls.get(id) || []).forEach(o => { o.want = ok && !(Array.isArray(zs) && o.zone !== null && !zs.includes(o.zone)); o.sync(); });
 }
 function applyAllAudio(){ for(const id of audioEls.keys()) applyAudio(id); }
 function zonesCfg(){ return store.get('zones', {}); }
-function activeZones(){
-  if(!$('optHub').checked) return [];
-  return Object.entries(zonesCfg()).filter(([, z]) => z.on).map(([id, z]) => ({id, label: z.label || 'Speaker'}));
+
+// Match the saved zones with the speakers that are connected right now.
+// A speaker that is off or out of range is skipped, so its sound never falls back to another speaker.
+function zoneMatches(){
+  const cfg = zonesCfg(), used = new Set(), found = [], missing = [];
+  for(const [key, z] of Object.entries(cfg)){
+    if(!z.on) continue;
+    let d = outDevs.find(o => o.deviceId === key);
+    if(!d && z.dev) d = outDevs.find(o => o.label === z.dev && !used.has(o.deviceId) && !(cfg[o.deviceId] && cfg[o.deviceId].on));   // same speaker, new device id
+    if(!d){ missing.push(z.label || z.dev || 'Speaker'); continue; }
+    if(used.has(d.deviceId)) continue;
+    used.add(d.deviceId); found.push({id:d.deviceId, label:z.label || d.label || 'Speaker'});
+  }
+  const seen = {};
+  for(const z of found){ seen[z.label] = (seen[z.label] || 0) + 1; if(seen[z.label] > 1) z.label += ' ' + seen[z.label]; }
+  return {found, missing};
 }
+function activeZones(){ return hubOn() ? zoneMatches().found : []; }
+function outSig(){
+  const s = store.get('selSpk', '');
+  return JSON.stringify([activeZones().map(z => z.id), s, outDevs.some(d => d.deviceId === s)]);
+}
+
 function unmountAudio(id){
-  (audioEls.get(id) || []).forEach(o => { try{ o.track.detach(o.el); }catch{} o.el.remove(); });
+  (audioEls.get(id) || []).forEach(o => { o.dead = true; try{ o.track.detach(o.el); }catch{} o.el.remove(); });
   audioEls.delete(id);
+}
+// Point one audio element at a speaker. It stays silent (volume 0) until that speaker has really accepted it.
+// fallback: play on the default output if the speaker is gone. Zones never fall back, they stay silent and retry.
+async function route(o, sink, fallback, tries = 0){
+  let ok = !sink;
+  if(sink){
+    try{ if(!o.el.setSinkId) throw new Error('no setSinkId'); await o.el.setSinkId(sink); ok = true; }
+    catch{
+      if(fallback){ try{ await o.el.setSinkId?.(''); }catch{} ok = true; }
+      else if(tries < 4) setTimeout(() => { if(!o.dead) route(o, sink, fallback, tries + 1); }, 2500);
+    }
+  }
+  if(o.dead) return;
+  o.ok = ok; o.sync();
 }
 function mountAudio(id){
   const track = audioTracks.get(id); if(!track) return;
   unmountAudio(id);
+  mountedSig = outSig();
   const list = [];
   const make = (sink, zone) => {
     const el = track.attach(); el.style.display = 'none'; el.dataset.id = id; document.body.appendChild(el);
-    if(sink && el.setSinkId) el.setSinkId(sink).catch(() => {});
-    list.push({el, track, zone});
+    const o = {el, track, zone, ok:false, want:false, dead:false, sync(){ this.el.volume = this.ok ? 1 : 0; this.el.muted = !this.want; }};
+    list.push(o); route(o, sink, zone === null);
   };
   const zones = activeZones();
   if(zones.length) zones.forEach(z => make(z.id, z.label)); else make(store.get('selSpk', ''), null);
   audioEls.set(id, list); applyAudio(id);
 }
-function remountAll(){ for(const id of audioTracks.keys()) mountAudio(id); }
+function remountAll(){ mountedSig = outSig(); for(const id of audioTracks.keys()) mountAudio(id); }
 function applyAllSinks(){ remountAll(); }
 function metaObj(){
   return JSON.stringify({loc:$('devRoom').value, mic:$('optMic').checked, cam:$('optCam').checked, hub:$('optHub').checked, zones:activeZones().map(z => z.label)});
 }
 function pushMeta(){ try{ room?.localParticipant?.setMetadata?.(metaObj()); }catch{} }
 
-function renderZones(list){
-  const outs = (list || []).filter(d => d.kind === 'audiooutput' && d.deviceId !== 'default' && d.deviceId !== 'communications');
+function renderZones(){
   const cfg = zonesCfg(), box = $('zones');
-  if(!outs.length){ box.innerHTML = '<p class="mono dim">NO SPEAKERS FOUND. PAIR ONE, THEN PRESS REFRESH IN HARDWARE.</p>'; return; }
-  box.innerHTML = outs.map(d => {
-    const z = cfg[d.deviceId] || {};
+  if(!outDevs.length){ box.innerHTML = '<p class="mono dim">NO SPEAKERS FOUND. PAIR ONE, THEN PRESS ALLOW ACCESS / REFRESH IN HARDWARE.</p>'; return; }
+  let html = outDevs.map(d => {
+    let z = cfg[d.deviceId];
+    if(!z && d.label){ const k = Object.keys(cfg).find(k => cfg[k].dev === d.label && !outDevs.some(o => o.deviceId === k)); if(k) z = cfg[k]; }
+    z = z || {};
     return `<div class="zone" data-id="${esc(d.deviceId)}" data-name="${esc(d.label || 'Speaker')}"><label class="sw"><span>${ico('spk')}${esc(d.label || 'Speaker')}</span><input type="checkbox" class="zon" ${z.on ? 'checked' : ''}><i></i></label><input class="zlabel" placeholder="Zone name, e.g. Kitchen" value="${esc(z.label || '')}"></div>`;
   }).join('');
+  if(outDevs.some(d => !d.label)) html += '<p class="mono dim">PRESS ALLOW ACCESS / REFRESH TO SEE SPEAKER NAMES.</p>';
+  const gone = zoneMatches().missing;
+  if(gone.length) html += '<p class="mono dim">NOT CONNECTED: ' + gone.map(esc).join(', ').toUpperCase() + '. THEY JOIN AGAIN BY THEMSELVES.</p>';
+  box.innerHTML = html;
 }
 $('zones').addEventListener('change', e => {
   const z = e.target.closest('.zone'); if(!z) return;
-  const cfg = zonesCfg();
-  cfg[z.dataset.id] = {on: z.querySelector('.zon').checked, label: z.querySelector('.zlabel').value.trim() || z.dataset.name};
+  const cfg = zonesCfg(), id = z.dataset.id, name = z.dataset.name, dev = name === 'Speaker' ? '' : name;
+  if(dev) for(const k of Object.keys(cfg)) if(k !== id && cfg[k].dev === dev && !outDevs.some(o => o.deviceId === k)) delete cfg[k];   // drop the stale id of the same speaker
+  cfg[id] = {on: z.querySelector('.zon').checked, label: z.querySelector('.zlabel').value.trim() || name, dev};
   store.set('zones', cfg); remountAll(); pushMeta();
 });
 
@@ -273,6 +356,7 @@ function wireRoom(r){
    .on(E.ActiveSpeakersChanged, sp => {
      const ids = new Set(sp.map(s => s.identity));
      document.querySelectorAll('.tile').forEach(t => t.classList.toggle('speaking', ids.has(t.dataset.id)));
+     updateDuck(sp);
    })
    .on(E.DataReceived, (payload, p) => {
      let m; try{ m = JSON.parse(new TextDecoder().decode(payload)); }catch{ return; }
@@ -293,6 +377,19 @@ function wireRoom(r){
    .on(E.Disconnected, () => { if(room) disconnect(); });
 }
 $('ringClose').onclick = () => { $('ring').hidden = true; };
+
+// Open mic stops sending while another device is heard, and comes back 0.8 s after it went quiet.
+function updateDuck(sp){
+  if(!room || !openMic()) return;
+  const heard = sp.some(s => s.identity !== myId() && audioAllowed(s.identity));
+  clearTimeout(duckTimer);
+  if(heard) setDuck(true);
+  else if(duck) duckTimer = setTimeout(() => setDuck(false), 800);
+}
+function setDuck(v){
+  if(duck === v) return;
+  duck = v; syncMic();
+}
 
 /* ---------------- house grid ---------------- */
 function parseMeta(p){ try{ return JSON.parse(p.metadata || '{}'); }catch{ return {}; } }
@@ -359,6 +456,7 @@ let talkChain = Promise.resolve();
 function setTalk(on){
   if(!room || talking === on) return talkChain;
   talking = on;
+  applyAllAudio();                                    // mute or restore the speakers (half duplex)
   $('ptt').classList.toggle('live', on); $('pttText').textContent = on ? 'LIVE' : 'HOLD';
   $('led').className = on ? 'led live' : 'led on';
   const send = o => room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(o)), {reliable:true});
@@ -366,7 +464,7 @@ function setTalk(on){
     if(!room) return;
     try{
       if(on) await send({t:'talk', on:true, ...dest()});
-      await room.localParticipant.setMicrophoneEnabled(on || $('optOpen').checked);
+      await room.localParticipant.setMicrophoneEnabled(micOn());
       if(!on) await send({t:'talk', on:false});
     }catch(e){ setStatus('Microphone: ' + e.message, true); }
   });
@@ -398,7 +496,7 @@ function drawScope(ts){
     lastPush = ts;
     let lvl = 0, local = 0;
     if(room){
-      local = talking || $('optOpen').checked ? (room.localParticipant.audioLevel || 0) : 0;
+      local = talking || openMic() ? (room.localParticipant.audioLevel || 0) : 0;
       let rem = 0; room.remoteParticipants.forEach(p => { rem = Math.max(rem, p.audioLevel || 0); });
       lvl = Math.max(local, rem);
     }
