@@ -3,357 +3,212 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1115">
+<meta name="theme-color" content="#0a0a0a">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@400;800&family=Space+Grotesk:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
 <title>Intercom</title>
-<style>
-:root{--bg:#0f1115;--card:#181b22;--line:#272b35;--text:#eef0f4;--mute:#8b92a3;--accent:#4f8cff;--ok:#2fbf71;--bad:#ef4f5f;--warn:#f0b429;--r:16px}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-body{display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
-header{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
-header h1{font-size:18px;margin:0;flex:1}
-.dot{width:10px;height:10px;border-radius:50%;background:var(--bad)}
-.dot.on{background:var(--ok)}
-main{flex:1;overflow:auto;padding:16px;padding-bottom:24px}
-.tab{display:none}.tab.active{display:block}
-nav{display:flex;border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;background:none;border:0;color:var(--mute);padding:12px 4px 10px;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px}
-nav button span{font-size:20px}
-nav button.active{color:var(--accent)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:14px}
-.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:0 0 10px}
-label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
-input,select,textarea{width:100%;background:#0f1115;border:1px solid var(--line);border-radius:12px;color:var(--text);padding:12px;font-size:16px}
-textarea{min-height:92px;font-family:ui-monospace,monospace;font-size:13px}
-button.btn{background:var(--accent);color:#fff;border:0;border-radius:12px;padding:14px 16px;font-size:16px;font-weight:600;width:100%;margin-top:12px}
-button.btn.sec{background:#262b36}
-button.btn.bad{background:var(--bad)}
-button.btn:disabled{opacity:.45}
-.row{display:flex;gap:10px}.row>*{flex:1}
-.toggle{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
-.toggle:last-child{border:0}
-.toggle input{width:auto;transform:scale(1.4)}
-.ptt{width:100%;aspect-ratio:1/1;max-height:240px;border-radius:50%;border:0;background:radial-gradient(circle at 30% 30%,#6aa0ff,#2f63d6);color:#fff;font-size:22px;font-weight:700;margin:6px auto 4px;display:block;max-width:240px;user-select:none;-webkit-user-select:none;touch-action:none;box-shadow:0 8px 30px #2f63d655}
-.ptt.live{background:radial-gradient(circle at 30% 30%,#ff7b88,#d12b3d);box-shadow:0 0 0 10px #ef4f5f33,0 8px 30px #d12b3d88}
-.ptt:disabled{filter:grayscale(1);opacity:.4}
-.hint{color:var(--mute);font-size:13px;text-align:center;margin:6px 0 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
-.tile{background:#0f1115;border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative}
-.tile video{width:100%;aspect-ratio:4/3;object-fit:cover;background:#000;display:block}
-.tile .ph{aspect-ratio:4/3;display:grid;place-items:center;font-size:34px;color:var(--mute)}
-.tile .meta{padding:8px 10px;display:flex;align-items:center;gap:6px;font-size:14px}
-.tile .meta b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tile.speaking{border-color:var(--ok);box-shadow:0 0 0 2px #2fbf7155}
-.tile button{background:#262b36;color:var(--text);border:0;border-radius:8px;padding:6px 9px;font-size:14px}
-.tile button.off{background:var(--bad)}
-.msgs{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto;margin-bottom:10px}
-.msg{background:#0f1115;border:1px solid var(--line);border-radius:12px;padding:8px 12px}
-.msg small{color:var(--mute);display:block;font-size:12px}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.chips button{background:#262b36;color:var(--text);border:0;border-radius:999px;padding:9px 14px;font-size:14px}
-.status{font-size:13px;color:var(--mute);margin-top:8px;min-height:18px}
-.empty{color:var(--mute);text-align:center;padding:24px 0}
-@media(min-width:760px){main{max-width:760px;margin:0 auto;width:100%}}
-</style>
 </head>
 <body>
-<header><div class="dot" id="dot"></div><h1 id="title">Intercom</h1><span id="who" style="color:var(--mute);font-size:13px"></span></header>
+
+<!-- icon sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-cam" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 10l5-3v10l-5-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-spk" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M17 9l5 6M22 9l-5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-talk" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor"/><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="1.5 3.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-house" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="6" r="1.6"/><circle cx="18" cy="6" r="1.6"/><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/><circle cx="6" cy="18" r="1.6"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/></g></symbol>
+    <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 8h9M17 8h3M4 16h3M11 16h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle cx="15" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="16" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-guide" viewBox="0 0 24 24"><path d="M12 4v10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="1.5 3.2" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="overlay" id="ring" hidden>
+  <div class="ring-box">
+    <div class="ring-dots"></div>
+    <div class="mono dim">INCOMING CALL</div>
+    <div class="doto big" id="ringFrom">-</div>
+    <button class="btn solid" id="ringClose">Dismiss</button>
+  </div>
+</div>
+
+<header>
+  <div class="brand">
+    <span class="led" id="led"></span>
+    <span class="doto logo" id="title">INTERCOM</span>
+  </div>
+  <div class="mono dim right" id="who">OFFLINE</div>
+</header>
 
 <main>
-<!-- TALK -->
+
+<!-- ================= TALK ================= -->
 <section class="tab active" id="tab-talk">
-  <div class="card">
-    <h2>Talk to the house</h2>
-    <button class="ptt" id="ptt" disabled>Hold to talk</button>
-    <p class="hint" id="pttHint">Connect first in Setup</p>
-    <label class="toggle" style="border:0"><span>Latch (tap on / tap off)</span><input type="checkbox" id="latch"></label>
-  </div>
-  <div class="card">
-    <h2>Send a message</h2>
-    <textarea id="msgText" style="font-family:inherit;font-size:16px;min-height:70px" placeholder="Type a message… it will be spoken aloud on other devices"></textarea>
-    <button class="btn" id="sendMsg" disabled>Send &amp; announce</button>
-    <div class="chips" id="quick"></div>
-  </div>
-  <div class="card">
-    <h2>Recent messages</h2>
-    <div class="msgs" id="msgs"><div class="empty">No messages yet</div></div>
-  </div>
-</section>
-
-<!-- DEVICES IN HOUSE -->
-<section class="tab" id="tab-house">
-  <div class="card">
-    <h2>Devices in the house</h2>
-    <div class="grid" id="grid"><div class="empty" style="grid-column:1/-1">Not connected</div></div>
-    <p class="hint">Tap 🔊 to mute/unmute a device's audio on this phone.</p>
-  </div>
-  <div class="card"><h2>Registered devices</h2><div id="registry" class="empty">—</div></div>
-</section>
-
-<!-- SETUP -->
-<section class="tab" id="tab-setup">
-  <div class="card">
-    <h2>LiveKit connection</h2>
-    <label>LiveKit server URL</label>
-    <input id="lkUrl" placeholder="wss://your-project.livekit.cloud" autocapitalize="off" autocorrect="off" spellcheck="false">
-    <label>Access token (paste manually)</label>
-    <textarea id="lkToken" placeholder="eyJhbGciOi…" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
-    <p class="hint" style="text-align:left">Each device needs its own token (unique identity) for the same room.</p>
-  </div>
-
-  <div class="card">
-    <h2>This device</h2>
-    <label>Name</label>
-    <input id="devName" placeholder="Kitchen speaker">
-    <label>Room / location</label>
-    <input id="devRoom" placeholder="Kitchen">
-    <div style="margin-top:8px">
-      <label class="toggle"><span>🎤 Send microphone</span><input type="checkbox" id="optMic" checked></label>
-      <label class="toggle"><span>📷 Send camera</span><input type="checkbox" id="optCam"></label>
-      <label class="toggle"><span>🔊 Play incoming audio</span><input type="checkbox" id="optPlay" checked></label>
-      <label class="toggle"><span>🗣 Speak text messages aloud</span><input type="checkbox" id="optTts" checked></label>
-      <label class="toggle"><span>🎙 Always-on mic (speaker/monitor mode)</span><input type="checkbox" id="optOpen"></label>
+  <div class="panel">
+    <div class="label"><span>01</span>Talk to</div>
+    <div class="chips" id="targets"><button class="chip on" data-all>All</button></div>
+    <div class="scope-wrap"><canvas id="scope" height="90"></canvas></div>
+    <button class="ptt" id="ptt" disabled aria-label="Push to talk">
+      <span class="ptt-dots"></span>
+      <span class="ptt-text doto" id="pttText">HOLD</span>
+    </button>
+    <p class="mono dim center" id="pttHint">CONNECT IN SETUP</p>
+    <div class="row gap">
+      <button class="btn ghost" id="ringBtn" disabled><svg><use href="#i-bell"/></svg>Call</button>
+      <label class="switch-btn"><input type="checkbox" id="latch"><span>Latch</span></label>
     </div>
   </div>
 
-  <div class="card">
-    <h2>Hardware</h2>
-    <label>Microphone</label><select id="selMic"></select>
-    <label>Camera</label><select id="selCam"></select>
-    <label>Speaker</label><select id="selSpk"></select>
-    <button class="btn sec" id="refreshDev">Refresh devices / allow access</button>
+  <div class="panel">
+    <div class="label"><span>02</span>Message</div>
+    <div class="send-row">
+      <input id="msgText" placeholder="Type a message" maxlength="300" autocomplete="off">
+      <button class="btn solid icon" id="sendMsg" disabled aria-label="Send"><svg><use href="#i-send"/></svg></button>
+    </div>
+    <div class="chips" id="quick"></div>
   </div>
 
-  <div class="card">
-    <h2>Supabase (message log &amp; device registry)</h2>
-    <label>Project URL</label><input id="sbUrl" autocapitalize="off" spellcheck="false">
-    <label>Publishable (anon) key</label><input id="sbKey" autocapitalize="off" spellcheck="false">
+  <div class="panel">
+    <div class="label"><span>03</span>Log</div>
+    <div class="log" id="msgs"><p class="mono dim">NO MESSAGES</p></div>
   </div>
-
-  <button class="btn" id="connect">Connect</button>
-  <button class="btn bad" id="disconnect" style="display:none">Disconnect</button>
-  <div class="status" id="status"></div>
 </section>
+
+<!-- ================= HOUSE ================= -->
+<section class="tab" id="tab-house">
+  <div class="panel">
+    <div class="label"><span>01</span>Live</div>
+    <div class="grid" id="grid"><p class="mono dim span">NOT CONNECTED</p></div>
+  </div>
+  <div class="panel">
+    <div class="label"><span>02</span>Registered devices</div>
+    <div id="registry"><p class="mono dim">-</p></div>
+  </div>
+</section>
+
+<!-- ================= SETUP ================= -->
+<section class="tab" id="tab-setup">
+  <div class="panel">
+    <div class="label"><span>01</span>LiveKit</div>
+    <label for="lkUrl">Server URL</label>
+    <input id="lkUrl" placeholder="wss://your-project.livekit.cloud" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url">
+    <label for="lkToken">Access token</label>
+    <textarea id="lkToken" placeholder="Paste token for this device" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+    <button class="btn ghost small" data-goto="guide"><svg><use href="#i-guide"/></svg>How do I get these?</button>
+  </div>
+
+  <div class="panel">
+    <div class="label"><span>02</span>This device</div>
+    <label for="devName">Name</label>
+    <input id="devName" placeholder="Kitchen" autocomplete="off">
+    <label for="devRoom">Location</label>
+    <input id="devRoom" placeholder="Ground floor" autocomplete="off">
+    <div class="switches">
+      <label class="sw"><span><svg><use href="#i-mic"/></svg>Send microphone</span><input type="checkbox" id="optMic" checked><i></i></label>
+      <label class="sw"><span><svg><use href="#i-cam"/></svg>Send camera</span><input type="checkbox" id="optCam"><i></i></label>
+      <label class="sw"><span><svg><use href="#i-spk"/></svg>Play incoming audio</span><input type="checkbox" id="optPlay" checked><i></i></label>
+      <label class="sw"><span><svg><use href="#i-send"/></svg>Read messages aloud</span><input type="checkbox" id="optTts" checked><i></i></label>
+      <label class="sw"><span><svg><use href="#i-bell"/></svg>Chimes</span><input type="checkbox" id="optChime" checked><i></i></label>
+      <label class="sw"><span><svg><use href="#i-talk"/></svg>Open mic (monitor mode)</span><input type="checkbox" id="optOpen"><i></i></label>
+      <label class="sw"><span><svg><use href="#i-house"/></svg>Keep screen awake</span><input type="checkbox" id="optWake" checked><i></i></label>
+      <label class="sw"><span><svg><use href="#i-set"/></svg>Connect on launch</span><input type="checkbox" id="optAuto"><i></i></label>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="label"><span>03</span>Hardware</div>
+    <label for="selMic">Microphone</label><select id="selMic"></select>
+    <label for="selCam">Camera</label><select id="selCam"></select>
+    <label for="selSpk">Speaker</label><select id="selSpk"></select>
+    <button class="btn ghost small" id="refreshDev">Allow access / refresh</button>
+  </div>
+
+  <div class="panel">
+    <div class="label"><span>04</span>Supabase</div>
+    <label for="sbUrl">Project URL</label><input id="sbUrl" autocapitalize="off" spellcheck="false">
+    <label for="sbKey">Publishable key</label><input id="sbKey" autocapitalize="off" spellcheck="false">
+  </div>
+
+  <button class="btn solid wide" id="connect">Connect</button>
+  <button class="btn danger wide" id="disconnect" hidden>Disconnect</button>
+  <p class="mono dim center" id="status"></p>
+</section>
+
+<!-- ================= GUIDE ================= -->
+<section class="tab" id="tab-guide">
+  <div class="panel">
+    <div class="label"><span>01</span>Connect LiveKit</div>
+    <ol class="steps">
+      <li><b>Create a project.</b> Sign up at <span class="mono">cloud.livekit.io</span> and make a free project.</li>
+      <li><b>Copy the server URL.</b> It looks like <span class="mono">wss://name-abc123.livekit.cloud</span>. Paste it in Setup on every device.</li>
+      <li><b>Create an API key.</b> In project settings open the keys page and create one. Keep the key and the secret.</li>
+      <li><b>Make one token per device.</b> Use the forge below, or the CLI command. Every device uses the same room name and a different identity.</li>
+      <li><b>Paste and connect.</b> Put the token in Setup on that device and press Connect.</li>
+    </ol>
+  </div>
+
+  <div class="panel">
+    <div class="label"><span>02</span>Token forge</div>
+    <p class="dim small-text">Signs the token inside this page with your API secret. Nothing is sent anywhere and the secret is never saved.</p>
+    <label for="tfKey">API key</label><input id="tfKey" autocapitalize="off" spellcheck="false" autocomplete="off">
+    <label for="tfSecret">API secret</label><input id="tfSecret" type="password" autocomplete="off">
+    <div class="row gap">
+      <div><label for="tfRoom">Room</label><input id="tfRoom" value="house" autocapitalize="off" spellcheck="false"></div>
+      <div><label for="tfId">Device identity</label><input id="tfId" placeholder="kitchen" autocapitalize="off" spellcheck="false"></div>
+    </div>
+    <label for="tfDays">Valid for (days)</label><input id="tfDays" type="number" min="1" max="3650" value="365" inputmode="numeric">
+    <button class="btn solid wide" id="tfMake">Generate token</button>
+    <textarea id="tfOut" readonly placeholder="Token appears here"></textarea>
+    <div class="row gap">
+      <button class="btn ghost" id="tfCopy"><svg><use href="#i-copy"/></svg>Copy</button>
+      <button class="btn ghost" id="tfUse">Use on this device</button>
+    </div>
+    <p class="mono dim center" id="tfStatus"></p>
+  </div>
+
+  <div class="panel">
+    <div class="label"><span>03</span>Or use the CLI</div>
+    <pre class="code" id="cli">lk token create \
+  --api-key KEY --api-secret SECRET \
+  --join --room house --identity kitchen \
+  --valid-for 8760h</pre>
+    <button class="btn ghost small" id="cliCopy"><svg><use href="#i-copy"/></svg>Copy command</button>
+  </div>
+
+  <div class="panel">
+    <div class="label"><span>04</span>Tips</div>
+    <ul class="tips">
+      <li>Phones need the page served over HTTPS for mic and camera access. GitHub Pages works.</li>
+      <li>Speaker only: turn off microphone and camera, keep playback on.</li>
+      <li>Camera or baby monitor: enable camera and open mic, keep the screen awake.</li>
+      <li>Choose names under Talk to, to address only some devices. Others will not hear you.</li>
+      <li>When a token expires, forge a new one and paste it in Setup.</li>
+    </ul>
+  </div>
+</section>
+
 </main>
 
 <nav>
-  <button data-tab="talk" class="active"><span>🎙</span>Talk</button>
-  <button data-tab="house"><span>🏠</span>House</button>
-  <button data-tab="setup"><span>⚙️</span>Setup</button>
+  <button data-tab="talk" class="active"><svg><use href="#i-talk"/></svg><span>Talk</span></button>
+  <button data-tab="house"><svg><use href="#i-house"/></svg><span>House</span></button>
+  <button data-tab="setup"><svg><use href="#i-set"/></svg><span>Setup</span></button>
+  <button data-tab="guide"><svg><use href="#i-guide"/></svg><span>Guide</span></button>
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.5.7/dist/livekit-client.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
-<script>
-const $ = id => document.getElementById(id);
-const LK = window.LivekitClient;
-const store = {
-  get(k, d){ try{ const v = localStorage.getItem('ic_'+k); return v===null?d:JSON.parse(v);}catch{return d} },
-  set(k, v){ try{ localStorage.setItem('ic_'+k, JSON.stringify(v)); }catch{} }
-};
-const CFG = window.INTERCOM_CONFIG || {};
-let room = null, sb = null, deviceId = store.get('deviceId', null);
-if(!deviceId){ deviceId = (crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random()); store.set('deviceId', deviceId); }
-const muted = new Set();           // identities muted locally
-const audioEls = new Map();        // identity -> audio elements
-let pttOn = false;
-
-// ---------- tabs ----------
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
-  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x===b));
-  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.id==='tab-'+b.dataset.tab));
-});
-const showTab = n => document.querySelector(`nav button[data-tab=${n}]`).click();
-
-// ---------- settings persistence ----------
-const fields = {lkUrl:'', lkToken:'', devName:'', devRoom:'', sbUrl:CFG.supabaseUrl||'', sbKey:CFG.supabaseKey||''};
-for(const [id,def] of Object.entries(fields)) $(id).value = store.get(id, def);
-for(const id of ['optMic','optCam','optPlay','optTts','optOpen','latch']) $(id).checked = store.get(id, $(id).checked);
-document.querySelectorAll('input,textarea').forEach(el=>el.addEventListener('change',()=>{
-  if(el.type==='checkbox') store.set(el.id, el.checked); else if(el.id) store.set(el.id, el.value.trim());
-}));
-const setStatus = (t, bad) => { $('status').textContent = t; $('status').style.color = bad?'var(--bad)':'var(--mute)'; };
-
-// ---------- hardware ----------
-async function loadDevices(ask){
-  if(ask){ try{ const s = await navigator.mediaDevices.getUserMedia({audio:true, video:$('optCam').checked}); s.getTracks().forEach(t=>t.stop()); }catch(e){ setStatus('Permission: '+e.message, true);} }
-  let list=[]; try{ list = await navigator.mediaDevices.enumerateDevices(); }catch{}
-  const fill=(sel,kind,key)=>{
-    const el=$(sel), saved=store.get(key,'');
-    el.innerHTML='<option value="">Default</option>'+list.filter(d=>d.kind===kind).map(d=>`<option value="${d.deviceId}">${d.label||kind}</option>`).join('');
-    el.value=saved; if(el.value!==saved) el.value='';
-    el.onchange=()=>{store.set(key,el.value); applyDevice(kind,el.value);};
-  };
-  fill('selMic','audioinput','selMic'); fill('selCam','videoinput','selCam'); fill('selSpk','audiooutput','selSpk');
-  if(!list.some(d=>d.kind==='audiooutput')) $('selSpk').innerHTML='<option value="">Default (browser can’t switch output)</option>';
-}
-async function applyDevice(kind,id){
-  if(!room) return;
-  try{ await room.switchActiveDevice(kind,id||'default'); }catch(e){ setStatus('Device switch failed: '+e.message,true); }
-}
-$('refreshDev').onclick=()=>loadDevices(true);
-loadDevices(false);
-
-// ---------- connect ----------
-async function connect(){
-  const url=$('lkUrl').value.trim(), token=$('lkToken').value.trim();
-  if(!url||!token){ setStatus('Enter the LiveKit URL and token first.',true); return; }
-  if(!$('devName').value.trim()){ $('devName').value='Device '+deviceId.slice(0,4); store.set('devName',$('devName').value); }
-  $('connect').disabled=true; setStatus('Connecting…');
-  try{
-    room = new LK.Room({adaptiveStream:true, dynacast:true,
-      audioCaptureDefaults:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,deviceId:store.get('selMic','')||undefined},
-      videoCaptureDefaults:{deviceId:store.get('selCam','')||undefined, resolution:LK.VideoPresets.h360},
-      audioOutput:{deviceId:store.get('selSpk','')||undefined}});
-    wireRoom(room);
-    await room.connect(url, token);
-    await room.startAudio().catch(()=>{});
-    room.localParticipant.setName?.($('devName').value);
-    try{ room.localParticipant.setMetadata?.(JSON.stringify({room:$('devRoom').value})); }catch{}
-    if($('optMic').checked){
-      await room.localParticipant.setMicrophoneEnabled(true).catch(e=>setStatus('Mic: '+e.message,true));
-      if(!$('optOpen').checked) await room.localParticipant.setMicrophoneEnabled(false);
-    }
-    if($('optCam').checked) await room.localParticipant.setCameraEnabled(true).catch(e=>setStatus('Camera: '+e.message,true));
-    onConnected();
-  }catch(e){ setStatus('Connection failed: '+e.message,true); room=null; $('connect').disabled=false; }
-}
-function onConnected(){
-  $('dot').classList.add('on'); $('title').textContent=room.name||'Intercom';
-  $('who').textContent=$('devName').value;
-  $('connect').style.display='none'; $('disconnect').style.display='block'; $('connect').disabled=false;
-  $('ptt').disabled=!$('optMic').checked; $('sendMsg').disabled=false;
-  $('pttHint').textContent=$('optMic').checked?($('optOpen').checked?'Mic is always on':($('latch').checked?'Tap to start / stop':'Press and hold to talk')):'Microphone sending is off (Setup)';
-  setStatus('Connected to '+room.name);
-  registerDevice(true); renderGrid(); showTab('talk');
-}
-async function disconnect(){
-  await registerDevice(false);
-  try{ await room?.disconnect(); }catch{}
-  room=null; audioEls.clear();
-  $('dot').classList.remove('on'); $('title').textContent='Intercom'; $('who').textContent='';
-  $('connect').style.display='block'; $('disconnect').style.display='none';
-  $('ptt').disabled=true; $('sendMsg').disabled=true; $('pttHint').textContent='Connect first in Setup';
-  $('grid').innerHTML='<div class="empty" style="grid-column:1/-1">Not connected</div>'; setStatus('Disconnected');
-}
-$('connect').onclick=connect; $('disconnect').onclick=disconnect;
-
-// ---------- room events ----------
-function wireRoom(r){
-  const E=LK.RoomEvent;
-  r.on(E.ParticipantConnected,renderGrid).on(E.ParticipantDisconnected,p=>{audioEls.delete(p.identity);renderGrid();})
-   .on(E.TrackSubscribed,(track,pub,p)=>{
-     if(track.kind==='audio'){
-       const el=track.attach(); el.dataset.id=p.identity; el.style.display='none'; document.body.appendChild(el);
-       el.muted=!$('optPlay').checked||muted.has(p.identity);
-       const sink=store.get('selSpk',''); if(sink&&el.setSinkId) el.setSinkId(sink).catch(()=>{});
-       const a=audioEls.get(p.identity)||[]; a.push(el); audioEls.set(p.identity,a);
-     }
-     renderGrid();
-   })
-   .on(E.TrackUnsubscribed,(track)=>{track.detach().forEach(e=>e.remove());renderGrid();})
-   .on(E.TrackMuted,renderGrid).on(E.TrackUnmuted,renderGrid)
-   .on(E.ActiveSpeakersChanged,sp=>{
-     const ids=new Set(sp.map(s=>s.identity));
-     document.querySelectorAll('.tile').forEach(t=>t.classList.toggle('speaking',ids.has(t.dataset.id)));
-   })
-   .on(E.DataReceived,(payload,p)=>{
-     try{ const m=JSON.parse(new TextDecoder().decode(payload));
-       if(m.t==='msg'){ addMsg(m.from||p?.name||'?', m.text, m.at); if($('optTts').checked) speak(m.text); } }catch{}
-   })
-   .on(E.Disconnected,()=>{ if(room) disconnect(); });
-}
-function renderGrid(){
-  if(!room) return;
-  const g=$('grid'); g.innerHTML='';
-  const all=[room.localParticipant,...room.remoteParticipants.values()];
-  for(const p of all){
-    const local=p===room.localParticipant;
-    const t=document.createElement('div'); t.className='tile'; t.dataset.id=p.identity;
-    const camPub=p.getTrackPublication?.(LK.Track.Source.Camera);
-    const mediaBox=document.createElement('div');
-    if(camPub?.track && !camPub.isMuted){ const v=camPub.track.attach(); v.muted=true; v.playsInline=true; mediaBox.appendChild(v); }
-    else { mediaBox.className='ph'; mediaBox.textContent=p.getTrackPublication?.(LK.Track.Source.Microphone)?'🔈':'📡'; }
-    t.appendChild(mediaBox);
-    const meta=document.createElement('div'); meta.className='meta';
-    let room_=''; try{ room_=JSON.parse(p.metadata||'{}').room||''; }catch{}
-    meta.innerHTML=`<b>${esc(p.name||p.identity)}${local?' (you)':''}${room_?'<br><small style="color:var(--mute)">'+esc(room_)+'</small>':''}</b>`;
-    if(!local){
-      const b=document.createElement('button'); const isM=muted.has(p.identity);
-      b.textContent=isM?'🔇':'🔊'; b.className=isM?'off':''; b.onclick=()=>toggleMute(p.identity);
-      meta.appendChild(b);
-    }
-    t.appendChild(meta); g.appendChild(t);
-  }
-  if(all.length===1){ const e=document.createElement('div'); e.className='empty'; e.style.gridColumn='1/-1'; e.textContent='No other devices connected yet'; g.appendChild(e); }
-}
-function toggleMute(id){
-  muted.has(id)?muted.delete(id):muted.add(id);
-  (audioEls.get(id)||[]).forEach(el=>el.muted=muted.has(id)||!$('optPlay').checked);
-  renderGrid();
-}
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-
-// ---------- push to talk ----------
-async function setTalk(on){
-  if(!room||pttOn===on) return; pttOn=on;
-  $('ptt').classList.toggle('live',on); $('ptt').textContent=on?'Talking…':'Hold to talk';
-  try{ await room.localParticipant.setMicrophoneEnabled(on||$('optOpen').checked); }catch(e){ setStatus('Mic: '+e.message,true); }
-}
-const ptt=$('ptt');
-ptt.addEventListener('pointerdown',e=>{ e.preventDefault(); if($('latch').checked) setTalk(!pttOn); else setTalk(true); });
-['pointerup','pointercancel','pointerleave'].forEach(ev=>ptt.addEventListener(ev,()=>{ if(!$('latch').checked) setTalk(false); }));
-ptt.addEventListener('contextmenu',e=>e.preventDefault());
-
-// ---------- messages ----------
-const QUICK=['Dinner is ready 🍽','Come downstairs please','Phone call for you','Time to go!','Can you come here?'];
-$('quick').innerHTML=QUICK.map(q=>`<button>${esc(q)}</button>`).join('');
-$('quick').onclick=e=>{ if(e.target.tagName==='BUTTON') sendMessage(e.target.textContent); };
-$('sendMsg').onclick=()=>{ const t=$('msgText').value.trim(); if(t){ sendMessage(t); $('msgText').value=''; } };
-async function sendMessage(text){
-  if(!room) return;
-  const m={t:'msg',text,from:$('devName').value,at:new Date().toISOString()};
-  try{ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(m)),{reliable:true}); }
-  catch(e){ setStatus('Send failed: '+e.message,true); return; }
-  addMsg('You',text,m.at);
-  if(sb) sb.from('messages').insert({room:room.name||null,sender_id:deviceId,sender_name:m.from,body:text}).then(({error})=>{ if(error) setStatus('Log failed: '+error.message,true); });
-}
-function addMsg(from,text,at){
-  const box=$('msgs'); if(box.querySelector('.empty')) box.innerHTML='';
-  const d=document.createElement('div'); d.className='msg';
-  d.innerHTML=`<small>${esc(from)} · ${new Date(at||Date.now()).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</small>${esc(text)}`;
-  box.appendChild(d); box.scrollTop=box.scrollHeight;
-}
-function speak(text){ try{ speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }catch{} }
-
-// ---------- supabase ----------
-function initSb(){
-  const u=$('sbUrl').value.trim(), k=$('sbKey').value.trim();
-  if(!u||!k||!window.supabase){ sb=null; return; }
-  sb=window.supabase.createClient(u,k);
-  sb.from('messages').select('*').order('created_at',{ascending:false}).limit(15).then(({data})=>{
-    if(data&&data.length){ $('msgs').innerHTML=''; data.reverse().forEach(m=>addMsg(m.sender_name||'?',m.body,m.created_at)); }
-  });
-  loadRegistry();
-}
-async function registerDevice(online){
-  if(!sb) return;
-  await sb.from('devices').upsert({id:deviceId,name:$('devName').value||'Device',location:$('devRoom').value||null,
-    has_mic:$('optMic').checked,has_camera:$('optCam').checked,has_speaker:$('optPlay').checked,
-    online,last_seen:new Date().toISOString()});
-  loadRegistry();
-}
-async function loadRegistry(){
-  if(!sb) return;
-  const {data}=await sb.from('devices').select('*').order('name');
-  $('registry').className='';
-  $('registry').innerHTML=(data&&data.length)?data.map(d=>`<div class="toggle"><span>${d.online?'🟢':'⚪️'} ${esc(d.name)}${d.location?' · '+esc(d.location):''}</span><span>${d.has_mic?'🎤':''}${d.has_camera?'📷':''}${d.has_speaker?'🔊':''}</span></div>`).join(''):'<div class="empty">No devices registered yet</div>';
-}
-['sbUrl','sbKey'].forEach(id=>$(id).addEventListener('change',initSb));
-initSb();
-window.addEventListener('pagehide',()=>{ if(sb&&room) registerDevice(false); });
-</script>
+<script src="app.js"></script>
 </body>
 </html>

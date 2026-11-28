@@ -1,0 +1,411 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ico = n => `<svg><use href="#i-${n}"/></svg>`;
+const CFG = window.INTERCOM_CONFIG || {};
+
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('ic_' + k); return v === null ? d : JSON.parse(v); }catch{ return d; } },
+  set(k, v){ try{ localStorage.setItem('ic_' + k, JSON.stringify(v)); }catch{} }
+};
+
+let LK = null;                       // LiveKit client lib (loaded from CDN)
+let room = null, sb = null, sbChan = null, heartbeat = null, wakeLock = null;
+let deviceId = store.get('deviceId', null);
+if(!deviceId){ deviceId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()); store.set('deviceId', deviceId); }
+
+const muted = new Set();             // identities muted on this device
+const addressed = {};                // sender identity -> 'all' | [identities] while they talk
+const targets = new Set();           // identities I am addressing
+const audioEls = new Map();          // identity -> <audio> elements
+let talking = false;
+
+/* ---------------- tabs ---------------- */
+function showTab(n){
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x.dataset.tab === n));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + n));
+  window.scrollTo(0, 0); document.querySelector('main').scrollTop = 0;
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+document.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => showTab(b.dataset.goto));
+
+/* ---------------- settings persistence ---------------- */
+const textFields = {lkUrl:'', lkToken:'', devName:'', devRoom:'', sbUrl:CFG.supabaseUrl || '', sbKey:CFG.supabaseKey || '', tfRoom:'house'};
+for(const [id, def] of Object.entries(textFields)) $(id).value = store.get(id, def);
+for(const id of ['optMic','optCam','optPlay','optTts','optChime','optOpen','optWake','optAuto','latch']) $(id).checked = store.get(id, $(id).checked);
+for(const id of [...Object.keys(textFields)]) $(id).addEventListener('change', () => store.set(id, $(id).value.trim()));
+for(const id of ['optMic','optCam','optPlay','optTts','optChime','optOpen','optWake','optAuto','latch']) $(id).addEventListener('change', () => { store.set(id, $(id).checked); if(id === 'optPlay') applyAllAudio(); });
+const setStatus = (t, bad) => { const s = $('status'); s.textContent = t || ''; s.style.color = bad ? 'var(--red)' : ''; };
+
+/* ---------------- hardware ---------------- */
+async function loadDevices(ask){
+  if(ask){
+    try{ const s = await navigator.mediaDevices.getUserMedia({audio:true, video:$('optCam').checked}); s.getTracks().forEach(t => t.stop()); }
+    catch(e){ setStatus('Permission: ' + e.message, true); }
+  }
+  let list = [];
+  try{ list = await navigator.mediaDevices.enumerateDevices(); }catch{}
+  const fill = (sel, kind, key) => {
+    const el = $(sel), saved = store.get(key, '');
+    el.innerHTML = '<option value="">Default</option>' + list.filter(d => d.kind === kind).map(d => `<option value="${esc(d.deviceId)}">${esc(d.label || kind)}</option>`).join('');
+    el.value = saved; if(el.value !== saved) el.value = '';
+    el.onchange = () => { store.set(key, el.value); if(room) room.switchActiveDevice(kind, el.value || 'default').catch(e => setStatus('Device: ' + e.message, true)); if(kind === 'audiooutput') applyAllSinks(); };
+  };
+  fill('selMic', 'audioinput', 'selMic'); fill('selCam', 'videoinput', 'selCam'); fill('selSpk', 'audiooutput', 'selSpk');
+  if(!list.some(d => d.kind === 'audiooutput')) $('selSpk').innerHTML = '<option value="">Default (browser cannot switch output)</option>';
+}
+$('refreshDev').onclick = () => loadDevices(true);
+loadDevices(false);
+
+/* ---------------- sound ---------------- */
+let actx = null;
+function tone(seq){
+  if(!$('optChime').checked) return;
+  try{
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if(actx.state === 'suspended') actx.resume();
+    let t = actx.currentTime;
+    for(const [f, d] of seq){
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.18, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+      o.connect(g).connect(actx.destination); o.start(t); o.stop(t + d + .02); t += d * .85;
+    }
+  }catch{}
+}
+const CHIME = [[880, .14], [1175, .22]];
+const RING  = [[988, .16], [784, .16], [988, .16], [784, .16], [988, .3]];
+function speak(text){ try{ speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }catch{} }
+
+/* ---------------- connect ---------------- */
+async function connect(){
+  LK = window.LivekitClient;
+  if(!LK){ setStatus('LiveKit library failed to load. Check your connection.', true); return; }
+  const url = $('lkUrl').value.trim(), token = $('lkToken').value.trim();
+  if(!url || !token){ setStatus('Enter the server URL and token in Setup.', true); showTab('setup'); return; }
+  if(!$('devName').value.trim()){ $('devName').value = 'Device ' + deviceId.slice(0, 4); store.set('devName', $('devName').value); }
+  $('connect').disabled = true; setStatus('Connecting...');
+  try{
+    tone([]);                                         // unlock audio on this gesture
+    room = new LK.Room({
+      adaptiveStream:true, dynacast:true,
+      audioCaptureDefaults:{echoCancellation:true, noiseSuppression:true, autoGainControl:true, deviceId:store.get('selMic', '') || undefined},
+      videoCaptureDefaults:{deviceId:store.get('selCam', '') || undefined, resolution:LK.VideoPresets.h360},
+      audioOutput:{deviceId:store.get('selSpk', '') || undefined}
+    });
+    wireRoom(room);
+    await room.connect(url, token);
+    await room.startAudio().catch(() => {});
+    const lp = room.localParticipant;
+    try{ lp.setName?.($('devName').value); lp.setMetadata?.(JSON.stringify({loc:$('devRoom').value, mic:$('optMic').checked, cam:$('optCam').checked})); }catch{}
+    if($('optMic').checked){
+      await lp.setMicrophoneEnabled(true).catch(e => setStatus('Microphone: ' + e.message, true));
+      if(!$('optOpen').checked) await lp.setMicrophoneEnabled(false);
+    }
+    if($('optCam').checked) await lp.setCameraEnabled(true).catch(e => setStatus('Camera: ' + e.message, true));
+    onConnected();
+  }catch(e){
+    setStatus('Failed: ' + (e.message || e), true);
+    try{ await room?.disconnect(); }catch{}
+    room = null; $('connect').disabled = false;
+  }
+}
+
+function onConnected(){
+  $('led').className = 'led on';
+  $('title').textContent = (room.name || 'INTERCOM').toUpperCase();
+  $('who').textContent = $('devName').value;
+  $('connect').hidden = true; $('disconnect').hidden = false; $('connect').disabled = false;
+  $('ptt').disabled = !$('optMic').checked; $('sendMsg').disabled = false; $('ringBtn').disabled = false;
+  updateHint(); setStatus('Connected to ' + room.name);
+  renderTargets(); renderGrid(); registerDevice(true);
+  clearInterval(heartbeat); heartbeat = setInterval(() => registerDevice(true), 30000);
+  grabWake(); showTab('talk');
+}
+
+async function disconnect(){
+  clearInterval(heartbeat);
+  await registerDevice(false);
+  try{ await room?.disconnect(); }catch{}
+  room = null; audioEls.clear(); targets.clear(); for(const k in addressed) delete addressed[k];
+  releaseWake();
+  $('led').className = 'led'; $('title').textContent = 'INTERCOM'; $('who').textContent = 'OFFLINE';
+  $('connect').hidden = false; $('disconnect').hidden = true;
+  $('ptt').disabled = true; $('sendMsg').disabled = true; $('ringBtn').disabled = true;
+  $('pttHint').textContent = 'CONNECT IN SETUP';
+  $('grid').innerHTML = '<p class="mono dim span">NOT CONNECTED</p>';
+  $('targets').innerHTML = '<button class="chip on" data-all>All</button>';
+  setStatus('Disconnected');
+}
+$('connect').onclick = connect;
+$('disconnect').onclick = disconnect;
+
+function updateHint(){
+  $('pttHint').textContent = !$('optMic').checked ? 'MICROPHONE IS OFF IN SETUP'
+    : $('optOpen').checked ? 'OPEN MIC ACTIVE' : $('latch').checked ? 'TAP TO START / STOP' : 'PRESS AND HOLD';
+}
+$('latch').addEventListener('change', () => { if(room) updateHint(); });
+
+/* ---------------- wake lock ---------------- */
+async function grabWake(){
+  if(!$('optWake').checked || !room || !('wakeLock' in navigator)) return;
+  try{ wakeLock = await navigator.wakeLock.request('screen'); }catch{}
+}
+function releaseWake(){ try{ wakeLock?.release(); }catch{} wakeLock = null; }
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') grabWake(); });
+
+/* ---------------- room events ---------------- */
+function myId(){ return room?.localParticipant?.identity; }
+function audioAllowed(id){
+  if(!$('optPlay').checked || muted.has(id)) return false;
+  const a = addressed[id];
+  return !(Array.isArray(a) && !a.includes(myId()));
+}
+function applyAudio(id){ (audioEls.get(id) || []).forEach(el => { el.muted = !audioAllowed(id); }); }
+function applyAllAudio(){ for(const id of audioEls.keys()) applyAudio(id); }
+function applyAllSinks(){
+  const sink = store.get('selSpk', '');
+  if(!sink) return;
+  audioEls.forEach(list => list.forEach(el => el.setSinkId && el.setSinkId(sink).catch(() => {})));
+}
+
+function wireRoom(r){
+  const E = LK.RoomEvent;
+  r.on(E.ParticipantConnected, () => { renderGrid(); renderTargets(); })
+   .on(E.ParticipantDisconnected, p => { audioEls.delete(p.identity); delete addressed[p.identity]; targets.delete(p.identity); renderGrid(); renderTargets(); })
+   .on(E.ParticipantNameChanged, () => { renderGrid(); renderTargets(); })
+   .on(E.ParticipantMetadataChanged, renderGrid)
+   .on(E.TrackSubscribed, (track, pub, p) => {
+     if(track.kind === 'audio'){
+       const el = track.attach(); el.dataset.id = p.identity; el.style.display = 'none'; document.body.appendChild(el);
+       const list = audioEls.get(p.identity) || []; list.push(el); audioEls.set(p.identity, list);
+       applyAudio(p.identity); applyAllSinks();
+     }
+     renderGrid();
+   })
+   .on(E.TrackUnsubscribed, (track, pub, p) => {
+     track.detach().forEach(e => e.remove());
+     const list = (audioEls.get(p.identity) || []).filter(e => e.isConnected); audioEls.set(p.identity, list);
+     renderGrid();
+   })
+   .on(E.TrackMuted, renderGrid).on(E.TrackUnmuted, renderGrid)
+   .on(E.ActiveSpeakersChanged, sp => {
+     const ids = new Set(sp.map(s => s.identity));
+     document.querySelectorAll('.tile').forEach(t => t.classList.toggle('speaking', ids.has(t.dataset.id)));
+   })
+   .on(E.DataReceived, (payload, p) => {
+     let m; try{ m = JSON.parse(new TextDecoder().decode(payload)); }catch{ return; }
+     const id = p?.identity, name = p?.name || id || '?';
+     if(m.t === 'msg'){ addMsg(m.from || name, m.text, m.at); tone(CHIME); if($('optTts').checked) speak(m.text); }
+     else if(m.t === 'talk'){
+       addressed[id] = m.on ? m.to : null; applyAudio(id);
+       if(m.on && (m.to === 'all' || (Array.isArray(m.to) && m.to.includes(myId())))) tone(CHIME);
+     }
+     else if(m.t === 'ring' && (m.to === 'all' || (Array.isArray(m.to) && m.to.includes(myId())))){
+       $('ringFrom').textContent = (m.from || name).toUpperCase(); $('ring').hidden = false; tone(RING);
+       try{ navigator.vibrate?.([300, 150, 300]); }catch{}
+     }
+   })
+   .on(E.Reconnecting, () => { $('led').className = 'led'; setStatus('Reconnecting...'); })
+   .on(E.Reconnected, () => { $('led').className = 'led on'; setStatus('Connected to ' + room.name); })
+   .on(E.Disconnected, () => { if(room) disconnect(); });
+}
+$('ringClose').onclick = () => { $('ring').hidden = true; };
+
+/* ---------------- house grid ---------------- */
+function parseMeta(p){ try{ return JSON.parse(p.metadata || '{}'); }catch{ return {}; } }
+function renderGrid(){
+  if(!room) return;
+  const g = $('grid'); g.innerHTML = '';
+  const all = [room.localParticipant, ...room.remoteParticipants.values()];
+  for(const p of all){
+    const local = p === room.localParticipant, meta = parseMeta(p);
+    const t = document.createElement('div'); t.className = 'tile'; t.dataset.id = p.identity;
+    const pic = document.createElement('div'); pic.className = 'pic';
+    const cam = p.getTrackPublication?.(LK.Track.Source.Camera);
+    if(cam?.track && !cam.isMuted){ const v = cam.track.attach(); v.muted = true; v.playsInline = true; pic.style.display = 'block'; pic.appendChild(v); }
+    else pic.innerHTML = meta.mic === false ? ico('spk') : ico('mic');
+    t.appendChild(pic);
+    t.insertAdjacentHTML('beforeend', '<span class="dotlive"></span>');
+    const m = document.createElement('div'); m.className = 'meta';
+    m.innerHTML = `<div><b>${esc(p.name || p.identity)}${local ? ' (you)' : ''}</b><small>${esc(meta.loc || (local ? 'this device' : 'device'))}</small></div>`;
+    if(!local){
+      const b = document.createElement('button'), off = muted.has(p.identity);
+      b.className = off ? 'off' : ''; b.innerHTML = ico(off ? 'mute' : 'spk'); b.setAttribute('aria-label', off ? 'Unmute' : 'Mute');
+      b.onclick = () => { off ? muted.delete(p.identity) : muted.add(p.identity); applyAudio(p.identity); renderGrid(); };
+      m.appendChild(b);
+    }
+    t.appendChild(m); g.appendChild(t);
+  }
+  if(all.length === 1) g.insertAdjacentHTML('beforeend', '<p class="mono dim span">NO OTHER DEVICES YET</p>');
+}
+
+/* ---------------- talk targeting ---------------- */
+function renderTargets(){
+  if(!room) return;
+  const box = $('targets');
+  const remotes = [...room.remoteParticipants.values()];
+  for(const id of [...targets]) if(!room.remoteParticipants.has(id)) targets.delete(id);
+  box.innerHTML = `<button class="chip ${targets.size ? '' : 'on'}" data-all>All</button>` +
+    remotes.map(p => `<button class="chip ${targets.has(p.identity) ? 'on' : ''}" data-id="${esc(p.identity)}">${esc(p.name || p.identity)}</button>`).join('');
+}
+$('targets').onclick = e => {
+  const b = e.target.closest('button'); if(!b || !room) return;
+  if(b.dataset.all !== undefined) targets.clear();
+  else targets.has(b.dataset.id) ? targets.delete(b.dataset.id) : targets.add(b.dataset.id);
+  renderTargets();
+};
+const dest = () => targets.size ? [...targets] : 'all';
+
+/* ---------------- push to talk ---------------- */
+async function setTalk(on){
+  if(!room || talking === on) return;
+  talking = on;
+  $('ptt').classList.toggle('live', on); $('pttText').textContent = on ? 'LIVE' : 'HOLD';
+  $('led').className = on ? 'led live' : 'led on';
+  try{
+    if(on){ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({t:'talk', on:true, to:dest()})), {reliable:true}); }
+    await room.localParticipant.setMicrophoneEnabled(on || $('optOpen').checked);
+    if(!on){ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({t:'talk', on:false})), {reliable:true}); }
+  }catch(e){ setStatus('Microphone: ' + e.message, true); }
+}
+const ptt = $('ptt');
+ptt.addEventListener('pointerdown', e => { e.preventDefault(); $('latch').checked ? setTalk(!talking) : setTalk(true); });
+['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => ptt.addEventListener(ev, () => { if(!$('latch').checked) setTalk(false); }));
+ptt.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('keydown', e => { if(e.code === 'Space' && !e.repeat && document.activeElement === document.body && room && !ptt.disabled){ e.preventDefault(); $('latch').checked ? setTalk(!talking) : setTalk(true); } });
+document.addEventListener('keyup', e => { if(e.code === 'Space' && !$('latch').checked) setTalk(false); });
+
+$('ringBtn').onclick = async () => {
+  if(!room) return;
+  try{ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({t:'ring', to:dest(), from:$('devName').value})), {reliable:true}); setStatus('Call sent'); tone(CHIME); }
+  catch(e){ setStatus('Call failed: ' + e.message, true); }
+};
+
+/* ---------------- live scope (dot matrix) ---------------- */
+const cv = $('scope'), cx = cv.getContext('2d');
+const COLS = 42, ROWS = 6, hist = new Array(COLS).fill(0);
+let lastPush = 0;
+function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function drawScope(ts){
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if(cv.width !== w * dpr){ cv.width = w * dpr; cv.height = h * dpr; }
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, w, h);
+  if(ts - lastPush > 70){
+    lastPush = ts;
+    let lvl = 0, local = 0;
+    if(room){
+      local = talking || $('optOpen').checked ? (room.localParticipant.audioLevel || 0) : 0;
+      let rem = 0; room.remoteParticipants.forEach(p => { rem = Math.max(rem, p.audioLevel || 0); });
+      lvl = Math.max(local, rem);
+    }
+    hist.push({v: Math.min(1, Math.sqrt(lvl) * 1.3), me: local >= lvl && local > 0.01}); hist.shift();
+  }
+  const dim = css('--line'), fg = css('--fg'), red = css('--red');
+  const sx = w / COLS, sy = h / ROWS, r = Math.min(sx, sy) * .28;
+  for(let c = 0; c < COLS; c++){
+    const e = hist[c], v = typeof e === 'object' ? e.v : 0, lit = Math.round(v * ROWS);
+    for(let rw = 0; rw < ROWS; rw++){
+      const on = (ROWS - 1 - rw) < lit;
+      cx.fillStyle = on ? (e.me ? red : fg) : dim;
+      cx.beginPath(); cx.arc(c * sx + sx / 2, rw * sy + sy / 2, on ? r * 1.15 : r * .7, 0, 6.2832); cx.fill();
+    }
+  }
+  requestAnimationFrame(drawScope);
+}
+requestAnimationFrame(drawScope);
+
+/* ---------------- messages ---------------- */
+const QUICK = ['Dinner is ready', 'Come downstairs', 'Phone call for you', 'Time to go', 'Can you come here?'];
+$('quick').innerHTML = QUICK.map(q => `<button>${esc(q)}</button>`).join('');
+$('quick').onclick = e => { if(e.target.tagName === 'BUTTON') sendMessage(e.target.textContent); };
+$('sendMsg').onclick = () => { const t = $('msgText').value.trim(); if(t){ sendMessage(t); $('msgText').value = ''; } };
+$('msgText').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); $('sendMsg').click(); } });
+
+async function sendMessage(text){
+  if(!room) return;
+  const m = {t:'msg', text, from:$('devName').value, at:new Date().toISOString()};
+  try{ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(m)), {reliable:true, ...(targets.size ? {destinationIdentities:[...targets]} : {})}); }
+  catch(e){ setStatus('Send failed: ' + e.message, true); showTab('setup'); return; }
+  addMsg('You', text, m.at, true);
+  if(sb) sb.from('messages').insert({room:room.name || null, sender_id:deviceId, sender_name:m.from, body:text}).then(({error}) => { if(error) setStatus('Log failed: ' + error.message, true); });
+}
+function addMsg(from, text, at, me){
+  const box = $('msgs'); if(box.querySelector('p')) box.innerHTML = '';
+  const d = document.createElement('div'); d.className = 'msg' + (me ? ' me' : '');
+  d.innerHTML = `<small>${esc(from)} / ${new Date(at || Date.now()).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</small>${esc(text)}`;
+  box.appendChild(d); box.scrollTop = box.scrollHeight;
+}
+
+/* ---------------- supabase ---------------- */
+function initSb(){
+  const u = $('sbUrl').value.trim(), k = $('sbKey').value.trim();
+  try{ if(sbChan && sb) sb.removeChannel(sbChan); }catch{}
+  sb = null; sbChan = null;
+  if(!u || !k || !window.supabase) return;
+  sb = window.supabase.createClient(u, k);
+  sb.from('messages').select('*').order('created_at', {ascending:false}).limit(20).then(({data}) => {
+    if(data && data.length){ $('msgs').innerHTML = ''; data.reverse().forEach(m => addMsg(m.sender_name || '?', m.body, m.created_at, m.sender_id === deviceId)); }
+  });
+  loadRegistry();
+  sbChan = sb.channel('devices-watch').on('postgres_changes', {event:'*', schema:'public', table:'devices'}, loadRegistry).subscribe();
+}
+async function registerDevice(online){
+  if(!sb) return;
+  const {error} = await sb.from('devices').upsert({
+    id:deviceId, name:$('devName').value || 'Device', location:$('devRoom').value || null,
+    has_mic:$('optMic').checked, has_camera:$('optCam').checked, has_speaker:$('optPlay').checked,
+    online, last_seen:new Date().toISOString()
+  });
+  if(error) setStatus('Registry: ' + error.message, true);
+}
+async function loadRegistry(){
+  if(!sb) return;
+  const {data} = await sb.from('devices').select('*').order('name');
+  const now = Date.now();
+  $('registry').innerHTML = (data && data.length) ? data.map(d => {
+    const live = d.online && now - new Date(d.last_seen).getTime() < 90000;
+    return `<div class="reg"><span class="led ${live ? 'on' : ''}"></span><div class="nm">${esc(d.name)}<small>${esc(d.location || (live ? 'online' : 'offline'))}</small></div>${d.has_mic ? ico('mic') : ''}${d.has_camera ? ico('cam') : ''}${d.has_speaker ? ico('spk') : ''}</div>`;
+  }).join('') : '<p class="mono dim">NO DEVICES YET</p>';
+}
+['sbUrl', 'sbKey'].forEach(id => $(id).addEventListener('change', initSb));
+window.addEventListener('pagehide', () => { if(sb && room) registerDevice(false); });
+
+/* ---------------- token forge (HS256 in the browser) ---------------- */
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const utf8 = s => new TextEncoder().encode(s);
+async function forgeToken(key, secret, roomName, identity, name, days){
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64u(utf8(JSON.stringify({alg:'HS256', typ:'JWT'})));
+  const body = b64u(utf8(JSON.stringify({
+    iss:key, sub:identity, name, nbf:now - 10, exp:now + days * 86400,
+    video:{room:roomName, roomJoin:true, canPublish:true, canSubscribe:true, canPublishData:true}
+  })));
+  const k = await crypto.subtle.importKey('raw', utf8(secret), {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', k, utf8(head + '.' + body));
+  return head + '.' + body + '.' + b64u(sig);
+}
+const tfMsg = (t, bad) => { $('tfStatus').textContent = t; $('tfStatus').style.color = bad ? 'var(--red)' : ''; };
+$('tfMake').onclick = async () => {
+  const key = $('tfKey').value.trim(), secret = $('tfSecret').value.trim(), rm = $('tfRoom').value.trim(), id = $('tfId').value.trim();
+  const days = Math.max(1, Math.min(3650, parseInt($('tfDays').value, 10) || 365));
+  if(!key || !secret || !rm || !id){ tfMsg('Fill in key, secret, room and identity.', true); return; }
+  if(!crypto.subtle){ tfMsg('Needs HTTPS to sign tokens.', true); return; }
+  try{ $('tfOut').value = await forgeToken(key, secret, rm, id, id, days); tfMsg('Token ready. Valid ' + days + ' days.'); }
+  catch(e){ tfMsg('Failed: ' + e.message, true); }
+};
+async function copyText(t, ok){
+  try{ await navigator.clipboard.writeText(t); tfMsg(ok); }catch{ tfMsg('Copy failed. Select and copy manually.', true); }
+}
+$('tfCopy').onclick = () => { if($('tfOut').value) copyText($('tfOut').value, 'Copied'); };
+$('tfUse').onclick = () => {
+  if(!$('tfOut').value){ tfMsg('Generate a token first.', true); return; }
+  $('lkToken').value = $('tfOut').value; store.set('lkToken', $('tfOut').value);
+  if(!$('devName').value) { $('devName').value = $('tfId').value; store.set('devName', $('devName').value); }
+  store.set('tfRoom', $('tfRoom').value.trim()); showTab('setup'); setStatus('Token set. Add the server URL, then Connect.');
+};
+$('cliCopy').onclick = () => copyText($('cli').textContent, 'Copied');
+
+/* ---------------- start ---------------- */
+initSb();
+if($('optAuto').checked && $('lkUrl').value && $('lkToken').value) window.addEventListener('load', () => setTimeout(connect, 400));
