@@ -35,3 +35,35 @@ create policy "devices open insert" on public.devices for insert to anon with ch
 create policy "devices open update" on public.devices for update to anon using (true) with check (true);
 create policy "messages open read" on public.messages for select to anon using (true);
 create policy "messages open insert" on public.messages for insert to anon with check (true);
+
+-- Short one-time pairing codes so phone QR codes stay small and scannable.
+-- The table cannot be read directly; only these two functions can touch it.
+create table public.pairings (
+  code text primary key,
+  payload jsonb not null,
+  expires_at timestamptz not null default now() + interval '15 minutes'
+);
+alter table public.pairings enable row level security;
+revoke all on public.pairings from anon, authenticated;
+
+create function public.create_pairing(p_code text, p_payload jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_code !~ '^[a-z0-9]{10,32}$' then raise exception 'bad code'; end if;
+  if pg_column_size(p_payload) > 4000 then raise exception 'payload too large'; end if;
+  delete from public.pairings where expires_at < now();
+  insert into public.pairings(code, payload) values (p_code, p_payload);
+end $$;
+
+create function public.claim_pairing(p_code text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare r jsonb;
+begin
+  delete from public.pairings where code = p_code and expires_at > now() returning payload into r;
+  return r;
+end $$;
+
+revoke all on function public.create_pairing(text, jsonb) from public;
+revoke all on function public.claim_pairing(text) from public;
+grant execute on function public.create_pairing(text, jsonb) to anon;
+grant execute on function public.claim_pairing(text) to anon;

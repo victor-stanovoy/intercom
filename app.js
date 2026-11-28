@@ -14,17 +14,24 @@ const b64uDec = t => { t = t.replace(/-/g, '+').replace(/_/g, '/'); while(t.leng
 const utf8 = s => new TextEncoder().encode(s);
 function slug(t){ return String(t || 'device').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'device'; }
 
-// opened from a pairing QR code: #p=<base64url json>
-let pairedAs = '';
+// opened from a pairing QR code: #c=<short code> (fetched from Supabase) or #p=<base64url json> (long fallback)
+let pairedAs = '', pairCode = '';
+function storePair(d){
+  store.set('lkUrl', d.u); store.set('lkToken', d.t); store.set('devName', d.n || ''); store.set('lkRoom', d.r || '');
+  store.set('lkKey', ''); store.set('lkSecret', ''); store.set('optAuto', true); store.set('optHub', false);
+  if(d.s){ store.set('sbUrl', d.s[0]); store.set('sbKey', d.s[1]); }
+}
 (function(){
-  const m = location.hash.match(/^#p=([\w-]+)/); if(!m) return;
+  const c = location.hash.match(/^#c=([a-z0-9]{10,32})/);
+  const m = location.hash.match(/^#p=([\w-]+)/);
+  if(!c && !m) return;
   try{
-    const d = JSON.parse(new TextDecoder().decode(b64uDec(m[1])));
-    if(!d.u || !d.t) return;
-    store.set('lkUrl', d.u); store.set('lkToken', d.t); store.set('devName', d.n || ''); store.set('lkRoom', d.r || '');
-    store.set('lkKey', ''); store.set('lkSecret', ''); store.set('optAuto', true); store.set('optHub', false);
-    if(d.s){ store.set('sbUrl', d.s[0]); store.set('sbKey', d.s[1]); }
-    pairedAs = d.n || 'this phone';
+    if(c) pairCode = c[1];
+    else{
+      const d = JSON.parse(new TextDecoder().decode(b64uDec(m[1])));
+      if(!d.u || !d.t) return;
+      storePair(d); pairedAs = d.n || 'this phone';
+    }
     history.replaceState(null, '', location.pathname + location.search);
   }catch{}
 })();
@@ -57,7 +64,10 @@ for(const [id, def] of Object.entries(textFields)) $(id).value = store.get(id, d
 for(const id of ['optMic','optCam','optPlay','optTts','optChime','optOpen','optWake','optAuto','optHub','latch']) $(id).checked = store.get(id, $(id).checked);
 for(const id of [...Object.keys(textFields)]) $(id).addEventListener('change', () => store.set(id, $(id).value.trim()));
 for(const id of ['optMic','optCam','optPlay','optTts','optChime','optOpen','optWake','optAuto','optHub','latch']) $(id).addEventListener('change', () => { store.set(id, $(id).checked); if(id === 'optPlay') applyAllAudio(); if(id === 'optHub'){ remountAll(); pushMeta(); } });
-const setStatus = (t, bad) => { const s = $('status'); s.textContent = t || ''; s.style.color = bad ? 'var(--red)' : ''; };
+const setStatus = (t, bad) => {
+  for(const id of ['status', 'talkStatus']){ const el = $(id); el.textContent = t || ''; el.style.color = bad ? 'var(--red)' : ''; }
+  if(!$('join').hidden && t){ $('joinMsg').textContent = t; $('joinMsg').style.color = bad ? 'var(--red)' : ''; if(bad){ $('joinBtn').textContent = 'Try again'; $('joinBtn').hidden = false; } }
+};
 
 /* ---------------- hardware ---------------- */
 async function loadDevices(ask){
@@ -109,7 +119,7 @@ async function connect(){
   let token = $('lkToken').value.trim();
   if(!url || (!token && !(key && secret))){ setStatus('Enter the server URL, API key and secret in Setup.', true); showTab('setup'); return; }
   if(!$('devName').value.trim()){ $('devName').value = 'Hub'; store.set('devName', 'Hub'); }
-  $('connect').disabled = true; setStatus('Connecting...');
+  $('connect').disabled = true; $('who').textContent = 'CONNECTING'; setStatus('Connecting...');
   try{
     if(!token) token = await forgeToken(key, secret, $('lkRoom').value.trim() || 'house', slug($('devName').value) + '-' + deviceId.slice(0, 4), $('devName').value.trim(), 30);
     tone([]);                                         // unlock audio on this gesture
@@ -133,7 +143,7 @@ async function connect(){
   }catch(e){
     setStatus('Failed: ' + (e.message || e), true);
     try{ await room?.disconnect(); }catch{}
-    room = null; $('connect').disabled = false;
+    room = null; $('connect').disabled = false; $('who').textContent = 'OFFLINE';
   }
 }
 
@@ -146,6 +156,7 @@ function onConnected(){
   updateHint(); setStatus('Connected to ' + room.name);
   renderTargets(); renderGrid(); registerDevice(true);
   clearInterval(heartbeat); heartbeat = setInterval(() => registerDevice(true), 30000);
+  $('join').hidden = true; $('soundBtn').hidden = room.canPlaybackAudio;
   grabWake(); refreshGate(); showTab('talk');
 }
 
@@ -271,6 +282,7 @@ function wireRoom(r){
        try{ navigator.vibrate?.([300, 150, 300]); }catch{}
      }
    })
+   .on(E.AudioPlaybackStatusChanged, () => { $('soundBtn').hidden = !room || room.canPlaybackAudio; })
    .on(E.Reconnecting, () => { $('led').className = 'led'; setStatus('Reconnecting...'); })
    .on(E.Reconnected, () => { $('led').className = 'led on'; setStatus('Connected to ' + room.name); })
    .on(E.Disconnected, () => { if(room) disconnect(); });
@@ -484,34 +496,51 @@ $('tfUse').onclick = () => {
 };
 $('cliCopy').onclick = () => copyText($('cli').textContent, 'Copied');
 
+/* ---------------- audio unlock (browsers need a tap before playing sound) ---------------- */
+document.addEventListener('pointerdown', () => { try{ room?.startAudio().catch(() => {}); if(actx && actx.state === 'suspended') actx.resume(); }catch{} }, {passive:true});
+$('soundBtn').onclick = () => { room?.startAudio().then(() => { $('soundBtn').hidden = true; }).catch(() => {}); };
+
 /* ---------------- QR pairing ---------------- */
-function qrSvg(text){
+function qrSvg(text, dots = true){
   if(typeof qrcode === 'undefined') throw new Error('QR library missing');
   const q = qrcode(0, 'L'); q.addData(text, 'Byte'); q.make();
-  const n = q.getModuleCount(), m = 3, size = n + m * 2;
+  const n = q.getModuleCount(), m = 4, size = n + m * 2;
   const finder = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
   let out = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="geometricPrecision"><rect width="${size}" height="${size}" fill="#fff"/><g fill="#000">`;
   for(let r = 0; r < n; r++) for(let c = 0; c < n; c++){
     if(!q.isDark(r, c)) continue;
-    out += finder(r, c) ? `<rect x="${c + m}" y="${r + m}" width="1.04" height="1.04"/>` : `<circle cx="${c + m + .5}" cy="${r + m + .5}" r=".45"/>`;
+    out += (finder(r, c) || !dots) ? `<rect x="${c + m}" y="${r + m}" width="1.04" height="1.04"/>` : `<rect x="${c + m - .02}" y="${r + m - .02}" width="1.04" height="1.04" rx=".3"/>`;
   }
   return out + '</g></svg>';
 }
 const pairMsg = (t, bad) => { $('pairMsg').textContent = t || ''; $('pairMsg').style.color = bad ? 'var(--red)' : ''; };
+const CODE_ALPHA = 'abcdefghjkmnpqrstuvwxyz23456789';
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), x => CODE_ALPHA[x % CODE_ALPHA.length]).join('');
 $('pairMake').onclick = async () => {
   const name = $('pairName').value.trim();
   if(!name){ pairMsg('Name the phone first.', true); return; }
   const rm = $('lkRoom').value.trim() || 'house';
+  $('pairMake').disabled = true;
   try{
     const id = slug(name) + '-' + Math.random().toString(36).slice(2, 6);
     const token = await forgeToken($('lkKey').value.trim(), $('lkSecret').value.trim(), rm, id, name, 365);
     const d = {u:$('lkUrl').value.trim(), t:token, n:name, r:rm};
     const su = $('sbUrl').value.trim(), sk = $('sbKey').value.trim();
     if(su && sk && (su !== CFG.supabaseUrl || sk !== CFG.supabaseKey)) d.s = [su, sk];
-    const link = location.origin + location.pathname + '#p=' + b64u(utf8(JSON.stringify(d)));
-    $('qr').innerHTML = qrSvg(link); $('pairLink').value = link; $('pairOut').hidden = false;
-    pairMsg(location.protocol === 'file:' ? 'Host the app (for example GitHub Pages) so phones can open this link.' : 'Scan with the phone camera. Valid for 1 year.', location.protocol === 'file:');
+    const base = location.origin + location.pathname;
+    let link = '', short = false, why = '';
+    if(sb){
+      const code = newCode();
+      const {error} = await sb.rpc('create_pairing', {p_code:code, p_payload:d});
+      if(error) why = error.message; else { link = base + '#c=' + code; short = true; }
+    }
+    if(!link) link = base + '#p=' + b64u(utf8(JSON.stringify(d)));
+    $('qr').innerHTML = qrSvg(link, short); $('pairLink').value = link; $('pairOut').hidden = false;
+    pairMsg(location.protocol === 'file:' ? 'Host the app (for example GitHub Pages) so phones can open this link.'
+      : short ? 'Scan with the phone camera. One phone, valid 15 minutes.'
+      : 'Server unavailable' + (why ? ' (' + why + ')' : '') + '. Showing a long code; hold the phone close.', location.protocol === 'file:' || !short);
   }catch(e){ pairMsg('Failed: ' + e.message, true); }
+  $('pairMake').disabled = false;
 };
 $('pairCopy').onclick = () => copyText($('pairLink').value, 'Link copied', pairMsg);
 
@@ -538,7 +567,29 @@ if(document.documentElement.requestFullscreen){
 }
 
 /* ---------------- start ---------------- */
+function showJoin(name, msg, bad, ready){
+  $('join').hidden = false; $('joinName').textContent = (name || '').toUpperCase();
+  $('joinMsg').textContent = msg; $('joinMsg').style.color = bad ? 'var(--red)' : '';
+  $('joinBtn').textContent = 'Join intercom'; $('joinBtn').hidden = !ready;
+}
+async function claimPair(){
+  showJoin('', 'Fetching your settings...', false, false);
+  if(!sb){ showJoin('', 'Cannot reach the server. Check your connection and scan again.', true, false); return; }
+  try{
+    const {data, error} = await sb.rpc('claim_pairing', {p_code: pairCode});
+    if(error) throw error;
+    if(!data || !data.u){ showJoin('', 'This code expired or was already used. Generate a new one on the hub.', true, false); return; }
+    storePair(data); pairedAs = data.n || 'this phone';
+    for(const id of Object.keys(textFields)) $(id).value = store.get(id, '');
+    for(const id of ['optAuto', 'optHub']) $(id).checked = store.get(id, false);
+    refreshGate(); showJoin(pairedAs, 'Ready. Tap to join the intercom.', false, true);
+  }catch(e){ showJoin('', 'Pairing failed: ' + (e.message || e), true, false); }
+}
+$('joinBtn').onclick = () => { showJoin(pairedAs, 'Connecting...', false, false); connect(); };
+$('joinClose').onclick = () => { $('join').hidden = true; };
+
 refreshGate();
-if(pairedAs){ setStatus('Paired as ' + pairedAs + '. Connecting...'); }
 initSb();
-if($('optAuto').checked && $('lkUrl').value && $('lkToken').value) window.addEventListener('load', () => setTimeout(connect, 400));
+if(pairCode) claimPair();
+else if(pairedAs) showJoin(pairedAs, 'Ready. Tap to join the intercom.', false, true);
+else if($('optAuto').checked && $('lkUrl').value && ($('lkToken').value || ($('lkKey').value && $('lkSecret').value))) window.addEventListener('load', () => setTimeout(connect, 400));

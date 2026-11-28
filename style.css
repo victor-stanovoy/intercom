@@ -142,7 +142,7 @@ select{background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),li
 .mono.dim#status,#tfStatus{min-height:16px;margin-top:12px}
 
 /* incoming call */
-.overlay{position:fixed;inset:0;z-index:50;background:color-mix(in srgb,var(--bg) 92%,transparent);display:grid;place-items:center;padding:24px}
+.overlay{position:fixed;inset:0;z-index:50;background:var(--bg);display:grid;place-items:center;padding:24px}
 .ring-box{text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px}
 .ring-dots{width:140px;height:140px;border-radius:50%;background-image:radial-gradient(var(--red) 2px,transparent 2.6px);background-size:12px 12px;
   -webkit-mask-image:radial-gradient(circle,#000 62%,transparent 64%);mask-image:radial-gradient(circle,#000 62%,transparent 64%);animation:pulse 1s ease-in-out infinite}
@@ -188,3 +188,8 @@ input[readonly]{font:12px var(--mono);color:var(--dim)}
 .adv[open] summary::before{content:'- '}
 .big-sm{font-size:24px;line-height:1.15;margin:2px 0 14px}
 .steps.tight li{padding-bottom:10px}
+
+/* page is always a little taller than the screen so the phone browser can collapse its own address bar */
+main{min-height:calc(100vh + 140px);min-height:calc(100dvh + 140px)}
+#talkStatus{min-height:14px;margin:2px 0 8px}
+.btn.small.wide{width:100%}

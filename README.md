@@ -7,9 +7,9 @@ It is a static site with no build step. Host it with GitHub Pages (HTTPS is requ
 1. Create a free project at cloud.livekit.io. Copy the server URL and create an API key.
 2. On the hub device open Setup, enter the server URL, a room name, the API key and secret, then press Connect. The hub makes its own token.
 3. Pair speakers with the hub (Bluetooth or Alexa) and switch them on under Hub speakers.
-4. Open Pair, name a phone, and scan the QR code with its camera. The phone joins by itself. Add it to the home screen for full screen.
+4. Open Pair, name a phone, and scan the QR code with its camera. The phone opens a Join screen; tap Join intercom and allow the microphone. Add it to the home screen for full screen.
 
-The API secret stays in the hub's browser and is never put in a QR code. The code carries only a per-phone token.
+The API secret stays in the hub's browser. The QR code holds only a short one-time code (valid 15 minutes, one phone); the phone exchanges it through Supabase for its own token. If Supabase is unreachable a longer self-contained code is shown instead.
 Anyone who scans a code can join your intercom, so do not share the picture. Manual tokens still work (Setup, "Use a ready-made token instead").
 
 ## Features

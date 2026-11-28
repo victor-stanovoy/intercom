@@ -43,6 +43,17 @@
   </div>
 </div>
 
+<div class="overlay" id="join" hidden>
+  <div class="ring-box">
+    <div class="ring-dots"></div>
+    <div class="mono dim">JOIN INTERCOM</div>
+    <div class="doto big" id="joinName"></div>
+    <p class="mono dim center" id="joinMsg" style="max-width:300px"></p>
+    <button class="btn solid" id="joinBtn" hidden>Join intercom</button>
+    <button class="btn ghost small" id="joinClose">Close</button>
+  </div>
+</div>
+
 <header>
   <div class="brand">
     <span class="led" id="led"></span>
@@ -76,6 +87,8 @@
       <span class="ptt-text doto" id="pttText">HOLD</span>
     </button>
     <p class="mono dim center" id="pttHint">CONNECT IN SETUP</p>
+    <p class="mono dim center" id="talkStatus"></p>
+    <button class="btn ghost small wide" id="soundBtn" hidden>Tap to enable sound</button>
     <div class="row gap">
       <button class="btn ghost" id="ringBtn" disabled><svg><use href="#i-bell"/></svg>Call</button>
       <label class="switch-btn"><input type="checkbox" id="latch"><span>Latch</span></label>
@@ -136,7 +149,7 @@
       <li><b>Open the link.</b> The phone joins by itself and asks for the microphone.</li>
       <li><b>Add to home screen.</b> Then it opens full screen like an app.</li>
     </ol>
-    <p class="dim small-text">Anyone who scans this code can join your intercom. Do not share the picture.</p>
+    <p class="dim small-text">Each code works for one phone and expires after 15 minutes. Anyone who scans it first can join your intercom, so do not share the picture.</p>
   </div>
 </section>
 
