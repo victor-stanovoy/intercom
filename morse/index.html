@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@400;800&family=Space+Grotesk:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+<title>Morse</title>
+<style>
+  main{padding-bottom:48px}
+  .mrx{display:flex;flex-direction:column;gap:12px;margin-top:10px}
+  .mcard{border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+  .mcard.live{border-color:var(--fg)}
+  .mcard .who{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+  .mrs{font-family:'Space Mono',monospace;font-size:1.25rem;line-height:1.5;letter-spacing:.14em;word-break:break-word;min-height:1.5em}
+  .txt{font-family:'Space Mono',monospace;font-size:1.05rem;line-height:1.5;margin-top:8px;word-break:break-word;min-height:1.5em}
+  .txt .part{opacity:.45}
+  [data-view="morse"] .txt{display:none}
+  [data-view="text"] .mrs{display:none}
+  [data-view="text"] .txt{margin-top:0;font-size:1.3rem}
+  .wpm{display:flex;align-items:center;gap:12px}
+  .wpm input[type=range]{flex:1}
+  .mtable{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px 10px;margin-top:10px;font-family:'Space Mono',monospace;font-size:.85rem}
+  .mtable b{display:inline-block;min-width:1.4em}
+  .linkback{display:inline-block;margin-top:6px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="led" id="led"></span>
+    <span class="doto logo">MORSE</span>
+  </div>
+  <div class="mono dim right" id="who">OFFLINE</div>
+</header>
+
+<main>
+<section class="tab active">
+
+  <div class="panel">
+    <div class="label"><span>01</span>Connection</div>
+    <p class="mono dim" id="st">NOT CONNECTED</p>
+    <p class="dim small-text" id="needSetup" hidden>This page uses the same server, room and name as your intercom. Set them up in the intercom first, then come back here.<br><a class="linkback" href="../">Open the intercom</a></p>
+    <p class="dim small-text" id="sharedTok" hidden>This phone joins with a ready-made pass that the intercom page uses too. Close the intercom tab before connecting here, or it will be disconnected.</p>
+    <button class="btn solid wide" id="connect">Connect</button>
+    <button class="btn danger wide" id="disconnect" hidden>Disconnect</button>
+  </div>
+
+  <div class="panel">
+    <div class="label"><span>02</span>Key</div>
+    <button class="ptt" id="key" aria-label="Morse key">
+      <span class="ptt-dots"></span>
+      <span class="ptt-text doto" id="keyText">KEY</span>
+    </button>
+    <p class="mono dim center" id="keyHint">TAP = DOT / HOLD = DASH / SPACE BAR WORKS TOO</p>
+    <div class="wpm">
+      <span class="mono dim">SPEED</span>
+      <input type="range" id="wpm" min="5" max="25" step="1" value="12" aria-label="Speed in words per minute">
+      <span class="mono" id="wpmTxt">12 WPM</span>
+    </div>
+    <p class="mono dim" id="wpmInfo"></p>
+    <div class="switches">
+      <label class="sw"><span>Hear my own beeps</span><input type="checkbox" id="optSide" checked><i></i></label>
+      <label class="sw"><span>Hear incoming beeps</span><input type="checkbox" id="optHear" checked><i></i></label>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="label"><span>03</span>Type to send</div>
+    <div class="send-row">
+      <input id="txtIn" placeholder="Type text, it is sent as morse" maxlength="200" autocomplete="off">
+      <button class="btn solid" id="txtSend">Send</button>
+    </div>
+    <button class="btn ghost small" id="txtStop" hidden>Stop</button>
+  </div>
+
+  <div class="panel">
+    <div class="label"><span>04</span>Received</div>
+    <div class="chips" id="viewChips">
+      <button class="chip on" data-view="both">Both</button>
+      <button class="chip" data-view="morse">Morse</button>
+      <button class="chip" data-view="text">Text</button>
+    </div>
+    <div class="mrx" id="rx" data-view="both"><p class="mono dim" id="rxEmpty">NOTHING YET</p></div>
+    <div class="row gap" style="margin-top:12px">
+      <button class="btn ghost" id="copyTxt">Copy text</button>
+      <button class="btn ghost" id="copyMrs">Copy morse</button>
+      <button class="btn ghost" id="clearRx">Clear</button>
+    </div>
+    <p class="mono dim center" id="msgInfo"></p>
+  </div>
+
+  <div class="panel">
+    <div class="label"><span>05</span>Chart</div>
+    <details class="adv"><summary>Show the morse alphabet</summary>
+      <div class="mtable" id="chart"></div>
+    </details>
+  </div>
+
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/livekit-client@2.5.7/dist/livekit-client.umd.min.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// same storage as the intercom page (same site, same keys)
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('ic_' + k); return v === null ? d : JSON.parse(v); }catch{ return d; } },
+  set(k, v){ try{ localStorage.setItem('ic_' + k, JSON.stringify(v)); }catch{} }
+};
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const utf8 = s => new TextEncoder().encode(s);
+const slug = t => String(t || 'device').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'device';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------------- the code ---------------- */
+const MORSE = {
+  A:'.-', B:'-...', C:'-.-.', D:'-..', E:'.', F:'..-.', G:'--.', H:'....', I:'..', J:'.---', K:'-.-', L:'.-..', M:'--',
+  N:'-.', O:'---', P:'.--.', Q:'--.-', R:'.-.', S:'...', T:'-', U:'..-', V:'...-', W:'.--', X:'-..-', Y:'-.--', Z:'--..',
+  0:'-----', 1:'.----', 2:'..---', 3:'...--', 4:'....-', 5:'.....', 6:'-....', 7:'--...', 8:'---..', 9:'----.',
+  '.':'.-.-.-', ',':'--..--', '?':'..--..', "'":'.----.', '!':'-.-.--', '/':'-..-.', '(':'-.--.', ')':'-.--.-', '&':'.-...',
+  ':':'---...', ';':'-.-.-.', '=':'-...-', '+':'.-.-.', '-':'-....-', '_':'..--.-', '"':'.-..-.', '$':'...-..-', '@':'.--.-.'
+};
+const REV = Object.fromEntries(Object.entries(MORSE).map(([k, v]) => [v, k]));
+$('chart').innerHTML = Object.entries(MORSE).map(([k, v]) => `<div><b>${esc(k)}</b> ${v}</div>`).join('');
+
+/* ---------------- settings ---------------- */
+let wpm = Math.max(5, Math.min(25, store.get('morseWpm', 12)));
+const unit = () => 1200 / wpm;                        // length of one dot in ms
+function showWpm(){
+  $('wpm').value = wpm; $('wpmTxt').textContent = wpm + ' WPM';
+  $('wpmInfo').textContent = 'DOT ' + Math.round(unit()) + ' MS / DASH ' + Math.round(unit() * 3) + ' MS. A PRESS UNDER ' + Math.round(unit() * 2) + ' MS COUNTS AS A DOT';
+}
+$('wpm').oninput = () => { wpm = parseInt($('wpm').value, 10) || 12; store.set('morseWpm', wpm); showWpm(); };
+showWpm();
+for(const id of ['optSide', 'optHear']){ $(id).checked = store.get('morse_' + id, true); $(id).onchange = () => store.set('morse_' + id, $(id).checked); }
+
+/* ---------------- sound (sidetone and incoming beeps) ---------------- */
+let ac = null, txG = null, rxG = null, rxStop = null;
+function audio(){
+  try{
+    if(!ac){
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      const mk = f => { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.value = 0; o.connect(g).connect(ac.destination); o.start(); return g; };
+      txG = mk(600); rxG = mk(760);
+    }
+    if(ac.state === 'suspended') ac.resume();
+  }catch{}
+}
+function beep(g, on){
+  if(!ac || !g) return;
+  const t = ac.currentTime;
+  g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(on ? .25 : 0, t, .006);
+}
+document.addEventListener('pointerdown', audio, {passive:true});
+document.addEventListener('keydown', audio);
+
+/* ---------------- decoding and display ---------------- */
+const logs = new Map();                               // id -> {name, morse, cur, text, el}
+function getLog(id, name){
+  let L = logs.get(id);
+  if(!L){
+    $('rxEmpty')?.remove();
+    const el = document.createElement('div'); el.className = 'mcard';
+    el.innerHTML = '<div class="who"><span class="mono dim"></span></div><div class="mrs"></div><div class="txt"></div>';
+    $('rx').appendChild(el);
+    L = {name, morse:'', cur:'', text:'', el}; logs.set(id, L);
+  }
+  if(name && L.name !== name) L.name = name;
+  return L;
+}
+function render(L){
+  L.el.querySelector('.mono').textContent = L.name.toUpperCase();
+  L.el.querySelector('.mrs').textContent = L.morse;
+  const part = L.cur ? `<span class="part">${esc(REV[L.cur] || '\u2026')}</span>` : '';
+  L.el.querySelector('.txt').innerHTML = esc(L.text) + part;
+  const box = $('rx'); if(box.scrollHeight > box.clientHeight) L.el.scrollIntoView({block:'nearest'});
+}
+function flush(L){ if(L.cur){ L.text += REV[L.cur] || '?'; L.cur = ''; } }
+// tokens: '.' and '-' are symbols, ' ' ends a letter, '/' ends a word
+function feed(id, name, tok){
+  const L = getLog(id, name);
+  if(tok === '.' || tok === '-'){ L.cur += tok; L.morse += tok; }
+  else if(tok === ' '){ flush(L); if(!L.morse.endsWith(' ')) L.morse += ' '; }
+  else if(tok === '/'){ flush(L); if(L.text && !L.text.endsWith(' ')) L.text += ' '; if(!L.morse.endsWith('/ ')) L.morse += '/ '; }
+  render(L);
+}
+$('viewChips').onclick = e => {
+  const b = e.target.closest('button'); if(!b) return;
+  $('rx').dataset.view = b.dataset.view;
+  document.querySelectorAll('#viewChips .chip').forEach(c => c.classList.toggle('on', c === b));
+};
+function allText(fn){ return [...logs.values()].map(L => (L.name ? L.name + ': ' : '') + fn(L)).join('\n'); }
+async function copy(t, msg){
+  try{ await navigator.clipboard.writeText(t); $('msgInfo').textContent = msg; }catch{ $('msgInfo').textContent = 'COPY FAILED, SELECT THE TEXT AND COPY IT'; }
+}
+$('copyTxt').onclick = () => { const t = allText(L => (L.text + (L.cur ? (REV[L.cur] || '?') : '')).trim()); if(t) copy(t, 'TEXT COPIED'); };
+$('copyMrs').onclick = () => { const t = allText(L => L.morse.trim()); if(t) copy(t, 'MORSE COPIED'); };
+$('clearRx').onclick = () => { logs.clear(); $('rx').innerHTML = '<p class="mono dim" id="rxEmpty">NOTHING YET</p>'; $('msgInfo').textContent = ''; };
+
+/* ---------------- sending ---------------- */
+let room = null, LK = null;
+let keyed = false, downAt = 0, tLetter = null, tWord = null;
+function pub(o){
+  if(!room) return;
+  try{ room.localParticipant.publishData(utf8(JSON.stringify({t:'morse', u:Math.round(unit()), ...o})), {reliable:true}).catch(() => {}); }catch{}
+}
+function setLed(){ $('led').className = 'led ' + (keyed || rxCount > 0 ? 'live' : room ? 'on' : ''); }
+function down(){
+  clearTimeout(tLetter); clearTimeout(tWord);
+  pub({e:'d'});
+  if($('optSide').checked) beep(txG, true);
+  keyed = true; $('key').classList.add('live'); $('keyText').textContent = 'SEND'; setLed();
+}
+function up(k){
+  pub({e:'u', k});
+  beep(txG, false);
+  keyed = false; $('key').classList.remove('live'); $('keyText').textContent = 'KEY'; setLed();
+  feed('me', 'You', k);
+}
+function gap(tok){ pub({e:'g', k:tok}); feed('me', 'You', tok); }
+function keyDown(){
+  if(sending || keyed) return;
+  audio(); downAt = performance.now(); down();
+}
+function keyUp(){
+  if(sending || !keyed) return;
+  const k = performance.now() - downAt < unit() * 2 ? '.' : '-';
+  up(k);
+  tLetter = setTimeout(() => gap(' '), unit() * 3);   // pause of 3 units ends the letter
+  tWord = setTimeout(() => gap('/'), unit() * 7);     // pause of 7 units ends the word
+}
+const key = $('key');
+key.addEventListener('pointerdown', e => { e.preventDefault(); keyDown(); });
+['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => key.addEventListener(ev, keyUp));
+key.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('keydown', e => {
+  if(e.code === 'Space' && !e.repeat && document.activeElement === document.body){ e.preventDefault(); keyDown(); }
+});
+document.addEventListener('keyup', e => { if(e.code === 'Space') keyUp(); });
+
+// text typed in, sent as correctly timed morse
+let sending = false, stopSend = false;
+async function sendText(txt){
+  if(sending || keyed) return;
+  audio(); sending = true; stopSend = false;
+  clearTimeout(tLetter); clearTimeout(tWord);
+  $('txtSend').disabled = true; $('txtStop').hidden = false;
+  const u = unit(), words = txt.toUpperCase().split(/\s+/).filter(Boolean);
+  try{
+    outer: for(const w of words){
+      let any = false;
+      for(const ch of w){
+        const code = MORSE[ch]; if(!code) continue;
+        for(const k of code){
+          if(stopSend) break outer;
+          down(); await sleep(k === '.' ? u : u * 3); up(k); await sleep(u);
+        }
+        any = true; await sleep(u * 2); gap(' ');
+      }
+      if(any){ await sleep(u * 4); gap('/'); }
+    }
+  }finally{
+    sending = false; keyed = false; beep(txG, false); setLed();
+    $('key').classList.remove('live'); $('keyText').textContent = 'KEY';
+    $('txtSend').disabled = false; $('txtStop').hidden = true;
+  }
+}
+$('txtSend').onclick = () => { const t = $('txtIn').value.trim(); if(t){ sendText(t); $('txtIn').value = ''; } };
+$('txtIn').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); $('txtSend').click(); } });
+$('txtStop').onclick = () => { stopSend = true; };
+
+/* ---------------- receiving ---------------- */
+let rxCount = 0;
+function onData(payload, p){
+  let m; try{ m = JSON.parse(new TextDecoder().decode(payload)); }catch{ return; }
+  if(!m || m.t !== 'morse') return;
+  const id = p?.identity || '?', name = p?.name || id;
+  if(m.e === 'd'){
+    rxCount++; setLed();
+    if($('optHear').checked){ audio(); beep(rxG, true); clearTimeout(rxStop); rxStop = setTimeout(() => { beep(rxG, false); rxCount = 0; setLed(); }, 3000); }
+    getLog(id, name).el.classList.add('live');
+  }else if(m.e === 'u'){
+    rxCount = Math.max(0, rxCount - 1); setLed();
+    clearTimeout(rxStop); beep(rxG, false);
+    const L = getLog(id, name); L.el.classList.remove('live');
+    if(m.k === '.' || m.k === '-') feed(id, name, m.k);
+  }else if(m.e === 'g'){
+    if(m.k === ' ' || m.k === '/') feed(id, name, m.k);
+  }
+}
+
+/* ---------------- connection ---------------- */
+async function forgeToken(keyId, secret, roomName, identity, name, days){
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64u(utf8(JSON.stringify({alg:'HS256', typ:'JWT'})));
+  const body = b64u(utf8(JSON.stringify({
+    iss:keyId, sub:identity, name, nbf:now - 10, exp:now + days * 86400,
+    video:{room:roomName, roomJoin:true, canPublish:true, canSubscribe:true, canPublishData:true}
+  })));
+  const k = await crypto.subtle.importKey('raw', utf8(secret), {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', k, utf8(head + '.' + body));
+  return head + '.' + body + '.' + b64u(sig);
+}
+const status = (t, bad) => { $('st').textContent = t; $('st').style.color = bad ? 'var(--red)' : ''; };
+function creds(){
+  const c = {url:store.get('lkUrl', ''), room:store.get('lkRoom', '') || 'house', key:store.get('lkKey', ''), secret:store.get('lkSecret', ''), token:store.get('lkToken', ''), name:store.get('devName', '') || 'Device'};
+  c.forge = !!(c.key && c.secret); c.ok = !!(c.url && (c.forge || c.token));
+  return c;
+}
+function peers(){
+  if(!room) return;
+  const n = room.remoteParticipants.size;
+  status('Room "' + room.name + '" / ' + (n ? n + (n === 1 ? ' other device' : ' other devices') + ' online' : 'no other devices yet'));
+}
+async function connect(){
+  LK = window.LivekitClient;
+  if(!LK){ status('LiveKit library failed to load. Check your connection.', true); return; }
+  const c = creds();
+  if(!c.ok){ $('needSetup').hidden = false; status('NOT SET UP', true); return; }
+  $('connect').disabled = true; status('Connecting...'); audio();
+  try{
+    let token = c.token;
+    if(c.forge){
+      const dev = store.get('deviceId', String(Date.now()));
+      token = await forgeToken(c.key, c.secret, c.room, slug(c.name) + '-' + String(dev).slice(0, 4) + '-morse', c.name, 30);
+    }
+    room = new LK.Room({adaptiveStream:false, dynacast:false});
+    room.on(LK.RoomEvent.DataReceived, onData)
+        .on(LK.RoomEvent.ParticipantConnected, peers).on(LK.RoomEvent.ParticipantDisconnected, peers)
+        .on(LK.RoomEvent.Reconnecting, () => status('Reconnecting...'))
+        .on(LK.RoomEvent.Reconnected, peers)
+        .on(LK.RoomEvent.Disconnected, () => { if(room) goOffline(); });
+    await room.connect(c.url, token);
+    $('who').textContent = c.name; $('connect').hidden = true; $('disconnect').hidden = false; $('connect').disabled = false;
+    setLed(); peers();
+  }catch(e){
+    status('Failed: ' + (e.message || e), true);
+    try{ await room?.disconnect(); }catch{}
+    room = null; $('connect').disabled = false;
+  }
+}
+function goOffline(){
+  room = null; rxCount = 0; beep(rxG, false); setLed();
+  $('who').textContent = 'OFFLINE'; $('connect').hidden = false; $('disconnect').hidden = true; $('connect').disabled = false;
+  status('Disconnected');
+}
+$('connect').onclick = connect;
+$('disconnect').onclick = async () => { const r = room; room = null; try{ await r?.disconnect(); }catch{} goOffline(); };
+
+/* ---------------- start ---------------- */
+(function(){
+  const c = creds();
+  $('needSetup').hidden = c.ok;
+  $('sharedTok').hidden = !(c.ok && !c.forge);
+  // a hub with key and secret connects by itself with its own identity; a paired phone waits for a tap
+  if(c.ok && c.forge) connect();
+})();
+</script>
+</body>
+</html>
