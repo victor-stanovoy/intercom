@@ -48,7 +48,9 @@ const audioEls = new Map();          // identity -> [{el, track, zone}]
 const audioTracks = new Map();       // identity -> remote audio track
 const zoneAddr = {};                 // sender identity -> zone names addressed on this hub
 let talking = false;
-let duck = false, duckTimer = null;  // open mic is paused while someone else is heard (prevents feedback loops)
+let duck = false, duckTimer = null;  // true while someone is talking to this device: the microphone is let go (no phone call mode, no feedback)
+const rxTalk = new Set();            // identities currently addressing this device by push-to-talk
+let rxLevel = false;                 // someone audible is speaking (also covers open-mic devices)
 let outDevs = [];                    // audio outputs available right now: [{deviceId, label}]
 let mountedSig = '';                 // which outputs the playing audio was built for
 
@@ -195,7 +197,7 @@ function onConnected(){
 
 async function disconnect(){
   clearInterval(heartbeat);
-  clearTimeout(duckTimer); duck = false;
+  clearTimeout(duckTimer); duck = false; rxTalk.clear(); rxLevel = false;
   await registerDevice(false);
   try{ await room?.disconnect(); }catch{}
   for(const id of [...audioEls.keys()]) unmountAudio(id);
@@ -221,9 +223,27 @@ function showPeers(){
 const hubOn = () => $('optHub').checked;
 const openMic = () => $('optOpen').checked && !hubOn();
 const micOn = () => $('optMic').checked && (talking || (openMic() && !duck));
+// Phones switch to "call mode" (earpiece or quiet call volume, Bluetooth in headset mode) for as long as a microphone is held,
+// even when it is muted. So while someone talks to this device the microphone is released completely, and picked up again
+// when I talk myself or when they are done.
+async function releaseMic(){
+  const lp = room?.localParticipant;
+  const pub = lp?.getTrackPublication?.(LK.Track.Source.Microphone);
+  if(pub?.track) await lp.unpublishTrack(pub.track, true);
+  try{ if(navigator.audioSession) navigator.audioSession.type = 'playback'; }catch{}      // Safari: media audio, not a call
+}
+async function applyMic(){
+  const lp = room?.localParticipant; if(!lp) return;
+  if(micOn()){
+    try{ if(navigator.audioSession) navigator.audioSession.type = 'play-and-record'; }catch{}
+    await lp.setMicrophoneEnabled(true); return;
+  }
+  if(duck){ await releaseMic(); return; }
+  await lp.setMicrophoneEnabled(false);
+}
 function syncMic(){
   if(!room) return;
-  talkChain = talkChain.then(() => room && room.localParticipant.setMicrophoneEnabled(micOn())).catch(e => setStatus('Microphone: ' + e.message, true));
+  talkChain = talkChain.then(applyMic).catch(e => setStatus('Microphone: ' + e.message, true));
 }
 function updateHint(){
   $('pttHint').textContent = !$('optMic').checked ? 'MICROPHONE IS OFF IN SETUP'
@@ -340,7 +360,7 @@ $('zones').addEventListener('change', e => {
 function wireRoom(r){
   const E = LK.RoomEvent;
   r.on(E.ParticipantConnected, () => { renderGrid(); renderTargets(); showPeers(); })
-   .on(E.ParticipantDisconnected, p => { unmountAudio(p.identity); audioTracks.delete(p.identity); delete addressed[p.identity]; delete zoneAddr[p.identity]; renderGrid(); renderTargets(); showPeers(); })
+   .on(E.ParticipantDisconnected, p => { unmountAudio(p.identity); audioTracks.delete(p.identity); delete addressed[p.identity]; delete zoneAddr[p.identity]; rxTalk.delete(p.identity); refreshHear(); renderGrid(); renderTargets(); showPeers(); })
    .on(E.ParticipantNameChanged, () => { renderGrid(); renderTargets(); })
    .on(E.ParticipantMetadataChanged, () => { renderGrid(); renderTargets(); })
    .on(E.TrackSubscribed, (track, pub, p) => {
@@ -364,7 +384,10 @@ function wireRoom(r){
      if(m.t === 'msg'){ addMsg(m.from || name, m.text, m.at); tone(CHIME); if($('optTts').checked) speak(m.text); }
      else if(m.t === 'talk'){
        addressed[id] = m.on ? m.to : null; zoneAddr[id] = m.on ? ((m.z && m.z[myId()]) || null) : null; applyAudio(id);
-       if(m.on && (m.to === 'all' || (Array.isArray(m.to) && m.to.includes(myId())))) tone(CHIME);
+       const toMe = !!m.on && (m.to === 'all' || (Array.isArray(m.to) && m.to.includes(myId())));
+       if(toMe && $('optPlay').checked && !muted.has(id)) rxTalk.add(id); else rxTalk.delete(id);
+       refreshHear();                                    // the message arrives before the audio, so the phone leaves call mode in time
+       if(toMe) tone(CHIME);
      }
      else if(m.t === 'ring' && (m.to === 'all' || (Array.isArray(m.to) && m.to.includes(myId())))){
        $('ringFrom').textContent = (m.from || name).toUpperCase(); $('ring').hidden = false; tone(RING);
@@ -378,13 +401,16 @@ function wireRoom(r){
 }
 $('ringClose').onclick = () => { $('ring').hidden = true; };
 
-// Open mic stops sending while another device is heard, and comes back 0.8 s after it went quiet.
-function updateDuck(sp){
-  if(!room || !openMic()) return;
-  const heard = sp.some(s => s.identity !== myId() && audioAllowed(s.identity));
+// While another device is heard, this device lets go of its microphone; it comes back 0.8 s after things went quiet.
+function refreshHear(){
   clearTimeout(duckTimer);
-  if(heard) setDuck(true);
+  if(rxTalk.size > 0 || rxLevel) setDuck(true);
   else if(duck) duckTimer = setTimeout(() => setDuck(false), 800);
+}
+function updateDuck(sp){
+  if(!room) return;
+  rxLevel = sp.some(s => s.identity !== myId() && audioAllowed(s.identity));
+  refreshHear();
 }
 function setDuck(v){
   if(duck === v) return;
@@ -464,7 +490,7 @@ function setTalk(on){
     if(!room) return;
     try{
       if(on) await send({t:'talk', on:true, ...dest()});
-      await room.localParticipant.setMicrophoneEnabled(micOn());
+      await applyMic();
       if(!on) await send({t:'talk', on:false});
     }catch(e){ setStatus('Microphone: ' + e.message, true); }
   });
