@@ -160,3 +160,10 @@ nav button.active{background:var(--fg);color:var(--bg)}
 
 @media (min-width:700px){.grid{grid-template-columns:repeat(3,1fr)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* hub zones */
+.zone{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:4px}
+.zone:last-child{border:0}
+.zone .sw{border:0;padding-bottom:8px}
+.zone .sw span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zlabel{margin-top:2px}

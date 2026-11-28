@@ -17,7 +17,9 @@ if(!deviceId){ deviceId = (crypto.randomUUID ? crypto.randomUUID() : String(Date
 const muted = new Set();             // identities muted on this device
 const addressed = {};                // sender identity -> 'all' | [identities] while they talk
 const targets = new Set();           // identities I am addressing
-const audioEls = new Map();          // identity -> <audio> elements
+const audioEls = new Map();          // identity -> [{el, track, zone}]
+const audioTracks = new Map();       // identity -> remote audio track
+const zoneAddr = {};                 // sender identity -> zone names addressed on this hub
 let talking = false;
 
 /* ---------------- tabs ---------------- */
@@ -32,9 +34,9 @@ document.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => showTab(
 /* ---------------- settings persistence ---------------- */
 const textFields = {lkUrl:'', lkToken:'', devName:'', devRoom:'', sbUrl:CFG.supabaseUrl || '', sbKey:CFG.supabaseKey || '', tfRoom:'house'};
 for(const [id, def] of Object.entries(textFields)) $(id).value = store.get(id, def);
-for(const id of ['optMic','optCam','optPlay','optTts','optChime','optOpen','optWake','optAuto','latch']) $(id).checked = store.get(id, $(id).checked);
+for(const id of ['optMic','optCam','optPlay','optTts','optChime','optOpen','optWake','optAuto','optHub','latch']) $(id).checked = store.get(id, $(id).checked);
 for(const id of [...Object.keys(textFields)]) $(id).addEventListener('change', () => store.set(id, $(id).value.trim()));
-for(const id of ['optMic','optCam','optPlay','optTts','optChime','optOpen','optWake','optAuto','latch']) $(id).addEventListener('change', () => { store.set(id, $(id).checked); if(id === 'optPlay') applyAllAudio(); });
+for(const id of ['optMic','optCam','optPlay','optTts','optChime','optOpen','optWake','optAuto','optHub','latch']) $(id).addEventListener('change', () => { store.set(id, $(id).checked); if(id === 'optPlay') applyAllAudio(); if(id === 'optHub'){ remountAll(); pushMeta(); } });
 const setStatus = (t, bad) => { const s = $('status'); s.textContent = t || ''; s.style.color = bad ? 'var(--red)' : ''; };
 
 /* ---------------- hardware ---------------- */
@@ -53,7 +55,9 @@ async function loadDevices(ask){
   };
   fill('selMic', 'audioinput', 'selMic'); fill('selCam', 'videoinput', 'selCam'); fill('selSpk', 'audiooutput', 'selSpk');
   if(!list.some(d => d.kind === 'audiooutput')) $('selSpk').innerHTML = '<option value="">Default (browser cannot switch output)</option>';
+  renderZones(list);
 }
+try{ navigator.mediaDevices.addEventListener('devicechange', () => loadDevices(false)); }catch{}
 $('refreshDev').onclick = () => loadDevices(true);
 loadDevices(false);
 
@@ -97,7 +101,7 @@ async function connect(){
     await room.connect(url, token);
     await room.startAudio().catch(() => {});
     const lp = room.localParticipant;
-    try{ lp.setName?.($('devName').value); lp.setMetadata?.(JSON.stringify({loc:$('devRoom').value, mic:$('optMic').checked, cam:$('optCam').checked})); }catch{}
+    try{ lp.setName?.($('devName').value); lp.setMetadata?.(metaObj()); }catch{}
     if($('optMic').checked){
       await lp.setMicrophoneEnabled(true).catch(e => setStatus('Microphone: ' + e.message, true));
       if(!$('optOpen').checked) await lp.setMicrophoneEnabled(false);
@@ -127,7 +131,8 @@ async function disconnect(){
   clearInterval(heartbeat);
   await registerDevice(false);
   try{ await room?.disconnect(); }catch{}
-  room = null; audioEls.clear(); targets.clear(); for(const k in addressed) delete addressed[k];
+  for(const id of [...audioEls.keys()]) unmountAudio(id);
+  room = null; audioTracks.clear(); targets.clear(); for(const k in addressed) delete addressed[k]; for(const k in zoneAddr) delete zoneAddr[k];
   releaseWake();
   $('led').className = 'led'; $('title').textContent = 'INTERCOM'; $('who').textContent = 'OFFLINE';
   $('connect').hidden = false; $('disconnect').hidden = true;
@@ -161,31 +166,69 @@ function audioAllowed(id){
   const a = addressed[id];
   return !(Array.isArray(a) && !a.includes(myId()));
 }
-function applyAudio(id){ (audioEls.get(id) || []).forEach(el => { el.muted = !audioAllowed(id); }); }
-function applyAllAudio(){ for(const id of audioEls.keys()) applyAudio(id); }
-function applyAllSinks(){
-  const sink = store.get('selSpk', '');
-  if(!sink) return;
-  audioEls.forEach(list => list.forEach(el => el.setSinkId && el.setSinkId(sink).catch(() => {})));
+function applyAudio(id){
+  const zs = zoneAddr[id];
+  (audioEls.get(id) || []).forEach(o => { o.el.muted = !audioAllowed(id) || (Array.isArray(zs) && o.zone !== null && !zs.includes(o.zone)); });
 }
+function applyAllAudio(){ for(const id of audioEls.keys()) applyAudio(id); }
+function zonesCfg(){ return store.get('zones', {}); }
+function activeZones(){
+  if(!$('optHub').checked) return [];
+  return Object.entries(zonesCfg()).filter(([, z]) => z.on).map(([id, z]) => ({id, label: z.label || 'Speaker'}));
+}
+function unmountAudio(id){
+  (audioEls.get(id) || []).forEach(o => { try{ o.track.detach(o.el); }catch{} o.el.remove(); });
+  audioEls.delete(id);
+}
+function mountAudio(id){
+  const track = audioTracks.get(id); if(!track) return;
+  unmountAudio(id);
+  const list = [];
+  const make = (sink, zone) => {
+    const el = track.attach(); el.style.display = 'none'; el.dataset.id = id; document.body.appendChild(el);
+    if(sink && el.setSinkId) el.setSinkId(sink).catch(() => {});
+    list.push({el, track, zone});
+  };
+  const zones = activeZones();
+  if(zones.length) zones.forEach(z => make(z.id, z.label)); else make(store.get('selSpk', ''), null);
+  audioEls.set(id, list); applyAudio(id);
+}
+function remountAll(){ for(const id of audioTracks.keys()) mountAudio(id); }
+function applyAllSinks(){ remountAll(); }
+function metaObj(){
+  return JSON.stringify({loc:$('devRoom').value, mic:$('optMic').checked, cam:$('optCam').checked, hub:$('optHub').checked, zones:activeZones().map(z => z.label)});
+}
+function pushMeta(){ try{ room?.localParticipant?.setMetadata?.(metaObj()); }catch{} }
+
+function renderZones(list){
+  const outs = (list || []).filter(d => d.kind === 'audiooutput' && d.deviceId !== 'default' && d.deviceId !== 'communications');
+  const cfg = zonesCfg(), box = $('zones');
+  if(!outs.length){ box.innerHTML = '<p class="mono dim">NO SPEAKERS FOUND. PAIR ONE, THEN PRESS REFRESH IN HARDWARE.</p>'; return; }
+  box.innerHTML = outs.map(d => {
+    const z = cfg[d.deviceId] || {};
+    return `<div class="zone" data-id="${esc(d.deviceId)}" data-name="${esc(d.label || 'Speaker')}"><label class="sw"><span>${ico('spk')}${esc(d.label || 'Speaker')}</span><input type="checkbox" class="zon" ${z.on ? 'checked' : ''}><i></i></label><input class="zlabel" placeholder="Zone name, e.g. Kitchen" value="${esc(z.label || '')}"></div>`;
+  }).join('');
+}
+$('zones').addEventListener('change', e => {
+  const z = e.target.closest('.zone'); if(!z) return;
+  const cfg = zonesCfg();
+  cfg[z.dataset.id] = {on: z.querySelector('.zon').checked, label: z.querySelector('.zlabel').value.trim() || z.dataset.name};
+  store.set('zones', cfg); remountAll(); pushMeta();
+});
 
 function wireRoom(r){
   const E = LK.RoomEvent;
   r.on(E.ParticipantConnected, () => { renderGrid(); renderTargets(); })
-   .on(E.ParticipantDisconnected, p => { audioEls.delete(p.identity); delete addressed[p.identity]; targets.delete(p.identity); renderGrid(); renderTargets(); })
+   .on(E.ParticipantDisconnected, p => { unmountAudio(p.identity); audioTracks.delete(p.identity); delete addressed[p.identity]; delete zoneAddr[p.identity]; renderGrid(); renderTargets(); })
    .on(E.ParticipantNameChanged, () => { renderGrid(); renderTargets(); })
-   .on(E.ParticipantMetadataChanged, renderGrid)
+   .on(E.ParticipantMetadataChanged, () => { renderGrid(); renderTargets(); })
    .on(E.TrackSubscribed, (track, pub, p) => {
-     if(track.kind === 'audio'){
-       const el = track.attach(); el.dataset.id = p.identity; el.style.display = 'none'; document.body.appendChild(el);
-       const list = audioEls.get(p.identity) || []; list.push(el); audioEls.set(p.identity, list);
-       applyAudio(p.identity); applyAllSinks();
-     }
+     if(track.kind === 'audio'){ audioTracks.set(p.identity, track); mountAudio(p.identity); }
      renderGrid();
    })
    .on(E.TrackUnsubscribed, (track, pub, p) => {
-     track.detach().forEach(e => e.remove());
-     const list = (audioEls.get(p.identity) || []).filter(e => e.isConnected); audioEls.set(p.identity, list);
+     if(track.kind === 'audio'){ unmountAudio(p.identity); audioTracks.delete(p.identity); }
+     else track.detach().forEach(e => e.remove());
      renderGrid();
    })
    .on(E.TrackMuted, renderGrid).on(E.TrackUnmuted, renderGrid)
@@ -198,7 +241,7 @@ function wireRoom(r){
      const id = p?.identity, name = p?.name || id || '?';
      if(m.t === 'msg'){ addMsg(m.from || name, m.text, m.at); tone(CHIME); if($('optTts').checked) speak(m.text); }
      else if(m.t === 'talk'){
-       addressed[id] = m.on ? m.to : null; applyAudio(id);
+       addressed[id] = m.on ? m.to : null; zoneAddr[id] = m.on ? ((m.z && m.z[myId()]) || null) : null; applyAudio(id);
        if(m.on && (m.to === 'all' || (Array.isArray(m.to) && m.to.includes(myId())))) tone(CHIME);
      }
      else if(m.t === 'ring' && (m.to === 'all' || (Array.isArray(m.to) && m.to.includes(myId())))){
@@ -228,7 +271,7 @@ function renderGrid(){
     t.appendChild(pic);
     t.insertAdjacentHTML('beforeend', '<span class="dotlive"></span>');
     const m = document.createElement('div'); m.className = 'meta';
-    m.innerHTML = `<div><b>${esc(p.name || p.identity)}${local ? ' (you)' : ''}</b><small>${esc(meta.loc || (local ? 'this device' : 'device'))}</small></div>`;
+    m.innerHTML = `<div><b>${esc(p.name || p.identity)}${local ? ' (you)' : ''}</b><small>${esc(meta.hub ? 'HUB / ' + ((meta.zones || []).length) + ' SPEAKERS' : (meta.loc || (local ? 'this device' : 'device')))}</small></div>`;
     if(!local){
       const b = document.createElement('button'), off = muted.has(p.identity);
       b.className = off ? 'off' : ''; b.innerHTML = ico(off ? 'mute' : 'spk'); b.setAttribute('aria-label', off ? 'Unmute' : 'Mute');
@@ -243,19 +286,34 @@ function renderGrid(){
 /* ---------------- talk targeting ---------------- */
 function renderTargets(){
   if(!room) return;
-  const box = $('targets');
-  const remotes = [...room.remoteParticipants.values()];
-  for(const id of [...targets]) if(!room.remoteParticipants.has(id)) targets.delete(id);
-  box.innerHTML = `<button class="chip ${targets.size ? '' : 'on'}" data-all>All</button>` +
-    remotes.map(p => `<button class="chip ${targets.has(p.identity) ? 'on' : ''}" data-id="${esc(p.identity)}">${esc(p.name || p.identity)}</button>`).join('');
+  const chips = [];
+  for(const p of room.remoteParticipants.values()){
+    const meta = parseMeta(p), name = p.name || p.identity;
+    chips.push([p.identity, name]);
+    if(meta.hub && Array.isArray(meta.zones)) for(const z of meta.zones) chips.push([p.identity + '::' + z, name + ' / ' + z]);
+  }
+  const valid = new Set(chips.map(c => c[0]));
+  for(const k of [...targets]) if(!valid.has(k)) targets.delete(k);
+  $('targets').innerHTML = `<button class="chip ${targets.size ? '' : 'on'}" data-all>All</button>` +
+    chips.map(([k, label]) => `<button class="chip ${targets.has(k) ? 'on' : ''}" data-key="${esc(k)}">${esc(label)}</button>`).join('');
 }
 $('targets').onclick = e => {
   const b = e.target.closest('button'); if(!b || !room) return;
   if(b.dataset.all !== undefined) targets.clear();
-  else targets.has(b.dataset.id) ? targets.delete(b.dataset.id) : targets.add(b.dataset.id);
+  else targets.has(b.dataset.key) ? targets.delete(b.dataset.key) : targets.add(b.dataset.key);
   renderTargets();
 };
-const dest = () => targets.size ? [...targets] : 'all';
+function dest(){
+  if(!targets.size) return {to:'all'};
+  const ids = new Set(), whole = new Set(), z = {};
+  for(const k of targets){
+    const [id, zone] = k.split('::'); ids.add(id);
+    if(zone === undefined) whole.add(id); else (z[id] = z[id] || []).push(zone);
+  }
+  for(const id of whole) delete z[id];
+  return {to:[...ids], z};
+}
+const destIds = () => { const d = dest(); return Array.isArray(d.to) ? {destinationIdentities:d.to} : {}; };
 
 /* ---------------- push to talk ---------------- */
 async function setTalk(on){
@@ -264,7 +322,7 @@ async function setTalk(on){
   $('ptt').classList.toggle('live', on); $('pttText').textContent = on ? 'LIVE' : 'HOLD';
   $('led').className = on ? 'led live' : 'led on';
   try{
-    if(on){ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({t:'talk', on:true, to:dest()})), {reliable:true}); }
+    if(on){ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({t:'talk', on:true, ...dest()})), {reliable:true}); }
     await room.localParticipant.setMicrophoneEnabled(on || $('optOpen').checked);
     if(!on){ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({t:'talk', on:false})), {reliable:true}); }
   }catch(e){ setStatus('Microphone: ' + e.message, true); }
@@ -278,7 +336,7 @@ document.addEventListener('keyup', e => { if(e.code === 'Space' && !$('latch').c
 
 $('ringBtn').onclick = async () => {
   if(!room) return;
-  try{ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({t:'ring', to:dest(), from:$('devName').value})), {reliable:true}); setStatus('Call sent'); tone(CHIME); }
+  try{ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({t:'ring', ...dest(), from:$('devName').value})), {reliable:true}); setStatus('Call sent'); tone(CHIME); }
   catch(e){ setStatus('Call failed: ' + e.message, true); }
 };
 
@@ -325,7 +383,7 @@ $('msgText').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.prevent
 async function sendMessage(text){
   if(!room) return;
   const m = {t:'msg', text, from:$('devName').value, at:new Date().toISOString()};
-  try{ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(m)), {reliable:true, ...(targets.size ? {destinationIdentities:[...targets]} : {})}); }
+  try{ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(m)), {reliable:true, ...destIds()}); }
   catch(e){ setStatus('Send failed: ' + e.message, true); showTab('setup'); return; }
   addMsg('You', text, m.at, true);
   if(sb) sb.from('messages').insert({room:room.name || null, sender_id:deviceId, sender_name:m.from, body:text}).then(({error}) => { if(error) setStatus('Log failed: ' + error.message, true); });

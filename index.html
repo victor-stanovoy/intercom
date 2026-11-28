@@ -134,7 +134,15 @@
   </div>
 
   <div class="panel">
-    <div class="label"><span>04</span>Supabase</div>
+    <div class="label"><span>04</span>Hub speakers</div>
+    <div class="switches"><label class="sw"><span><svg><use href="#i-house"/></svg>Act as hub</span><input type="checkbox" id="optHub"><i></i></label></div>
+    <p class="dim small-text">A hub plays incoming audio on several speakers at once. Pair Bluetooth speakers or Alexa devices with this device first, then switch on the ones to use and name each zone.</p>
+    <div id="zones"></div>
+    <p class="mono dim">TEXT-TO-SPEECH AND CHIMES USE THIS DEVICE'S DEFAULT OUTPUT</p>
+  </div>
+
+  <div class="panel">
+    <div class="label"><span>05</span>Supabase</div>
     <label for="sbUrl">Project URL</label><input id="sbUrl" autocapitalize="off" spellcheck="false">
     <label for="sbKey">Publishable key</label><input id="sbKey" autocapitalize="off" spellcheck="false">
   </div>
@@ -186,7 +194,18 @@
   </div>
 
   <div class="panel">
-    <div class="label"><span>04</span>Tips</div>
+    <div class="label"><span>04</span>Alexa and Bluetooth speakers</div>
+    <ol class="steps">
+      <li><b>Pick one hub.</b> A tablet, laptop or small PC that stays on. Open this app on it and connect.</li>
+      <li><b>Pair the speaker with the hub.</b> Bluetooth speakers: put them in pairing mode. Alexa: say "Alexa, pair", then pick the Echo in the hub's Bluetooth settings.</li>
+      <li><b>Turn on Act as hub.</b> In Setup under Hub speakers, switch on each speaker and give it a zone name such as Kitchen.</li>
+      <li><b>Address a zone.</b> Other devices now show chips like Hub / Kitchen under Talk to. Pick one to speak only there.</li>
+    </ol>
+    <p class="dim small-text">Alexa cannot be controlled directly from a web page, so it works as a Bluetooth speaker only (it plays, it does not listen). Best on desktop Chrome or Edge, which can send audio to several Bluetooth outputs. Many phones keep only one Bluetooth speaker connected, and iPhone cannot pick outputs, so use a computer or Android tablet as the hub.</p>
+  </div>
+
+  <div class="panel">
+    <div class="label"><span>05</span>Tips</div>
     <ul class="tips">
       <li>Phones need the page served over HTTPS for mic and camera access. GitHub Pages works.</li>
       <li>Speaker only: turn off microphone and camera, keep playback on.</li>

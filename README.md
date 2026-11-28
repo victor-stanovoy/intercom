@@ -16,6 +16,7 @@ It is a static site with no build step. Host it with GitHub Pages (HTTPS is requ
 - Call button with chime, vibration and a full-screen alert on the other end
 - Text messages, spoken aloud on receiving devices, logged to Supabase
 - House tab with live camera tiles, speaking indicators and per-device mute
+- Hub mode: pair Bluetooth speakers or Alexa devices to one hub device, name each as a zone, and address a zone from any device
 - Device roles: speaker only, camera or baby monitor (open mic), full station
 - Choose microphone, camera and speaker output per device
 - Dot-matrix live audio scope, screen wake lock, auto reconnect, connect on launch
@@ -25,3 +26,9 @@ Run `schema.sql` once. It wipes the `public` schema first. `config.js` holds the
 Policies are open to that key because there is no login, so keep the site private to your household.
 
 Talking to selected devices is enforced in the receiving apps, not by the server, so treat it as a courtesy rather than a security boundary.
+
+## Hub, Alexa and Bluetooth speakers
+Web pages cannot control Alexa directly, so Alexa works as a plain Bluetooth speaker. Pair the speaker with the hub device
+(Alexa: say "Alexa, pair"), open Setup, switch on Act as hub, enable each speaker and name its zone. Other devices then show
+chips such as `Hub / Kitchen` under Talk to. Best on desktop Chrome or Edge (can route to several Bluetooth outputs at once);
+iPhone cannot choose outputs and many phones hold only one Bluetooth speaker. Text-to-speech and chimes use the hub's default output.
