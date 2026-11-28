@@ -27,14 +27,14 @@ create table public.messages (
 );
 create index messages_created_at_idx on public.messages (created_at desc);
 
--- Personal home app, no user login: open access with the publishable key.
+-- Personal home app, no user login: open to every client role (anon and authenticated).
 alter table public.devices enable row level security;
 alter table public.messages enable row level security;
-create policy "devices open read" on public.devices for select to anon using (true);
-create policy "devices open insert" on public.devices for insert to anon with check (true);
-create policy "devices open update" on public.devices for update to anon using (true) with check (true);
-create policy "messages open read" on public.messages for select to anon using (true);
-create policy "messages open insert" on public.messages for insert to anon with check (true);
+create policy "devices open read" on public.devices for select to anon, authenticated using (true);
+create policy "devices open insert" on public.devices for insert to anon, authenticated with check (true);
+create policy "devices open update" on public.devices for update to anon, authenticated using (true) with check (true);
+create policy "messages open read" on public.messages for select to anon, authenticated using (true);
+create policy "messages open insert" on public.messages for insert to anon, authenticated with check (true);
 
 -- Short one-time pairing codes so phone QR codes stay small and scannable.
 -- The table cannot be read directly; only these two functions can touch it.

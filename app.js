@@ -116,7 +116,7 @@ async function connect(){
   LK = window.LivekitClient;
   if(!LK){ setStatus('LiveKit library failed to load. Check your connection.', true); return; }
   const url = $('lkUrl').value.trim(), key = $('lkKey').value.trim(), secret = $('lkSecret').value.trim();
-  let token = $('lkToken').value.trim();
+  let token = (key && secret) ? '' : $('lkToken').value.trim();   // minted token wins over a stale pasted one
   if(!url || (!token && !(key && secret))){ setStatus('Enter the server URL, API key and secret in Setup.', true); showTab('setup'); return; }
   if(!$('devName').value.trim()){ $('devName').value = 'Hub'; store.set('devName', 'Hub'); }
   $('connect').disabled = true; $('who').textContent = 'CONNECTING'; setStatus('Connecting...');
@@ -153,7 +153,7 @@ function onConnected(){
   $('who').textContent = $('devName').value;
   $('connect').hidden = true; $('disconnect').hidden = false; $('connect').disabled = false;
   $('ptt').disabled = !$('optMic').checked; $('sendMsg').disabled = false; $('ringBtn').disabled = false;
-  updateHint(); setStatus('Connected to ' + room.name);
+  updateHint(); showPeers();
   renderTargets(); renderGrid(); registerDevice(true);
   clearInterval(heartbeat); heartbeat = setInterval(() => registerDevice(true), 30000);
   $('join').hidden = true; $('soundBtn').hidden = room.canPlaybackAudio;
@@ -178,6 +178,11 @@ async function disconnect(){
 $('connect').onclick = connect;
 $('disconnect').onclick = disconnect;
 
+function showPeers(){
+  if(!room) return;
+  const n = room.remoteParticipants.size;
+  setStatus('Room "' + room.name + '" / ' + (n ? n + (n === 1 ? ' other device' : ' other devices') + ' online' : 'no other devices yet'));
+}
 function updateHint(){
   $('pttHint').textContent = !$('optMic').checked ? 'MICROPHONE IS OFF IN SETUP'
     : $('optOpen').checked ? 'OPEN MIC ACTIVE' : $('latch').checked ? 'TAP TO START / STOP' : 'PRESS AND HOLD';
@@ -251,8 +256,8 @@ $('zones').addEventListener('change', e => {
 
 function wireRoom(r){
   const E = LK.RoomEvent;
-  r.on(E.ParticipantConnected, () => { renderGrid(); renderTargets(); })
-   .on(E.ParticipantDisconnected, p => { unmountAudio(p.identity); audioTracks.delete(p.identity); delete addressed[p.identity]; delete zoneAddr[p.identity]; renderGrid(); renderTargets(); })
+  r.on(E.ParticipantConnected, () => { renderGrid(); renderTargets(); showPeers(); })
+   .on(E.ParticipantDisconnected, p => { unmountAudio(p.identity); audioTracks.delete(p.identity); delete addressed[p.identity]; delete zoneAddr[p.identity]; renderGrid(); renderTargets(); showPeers(); })
    .on(E.ParticipantNameChanged, () => { renderGrid(); renderTargets(); })
    .on(E.ParticipantMetadataChanged, () => { renderGrid(); renderTargets(); })
    .on(E.TrackSubscribed, (track, pub, p) => {
@@ -284,7 +289,7 @@ function wireRoom(r){
    })
    .on(E.AudioPlaybackStatusChanged, () => { $('soundBtn').hidden = !room || room.canPlaybackAudio; })
    .on(E.Reconnecting, () => { $('led').className = 'led'; setStatus('Reconnecting...'); })
-   .on(E.Reconnected, () => { $('led').className = 'led on'; setStatus('Connected to ' + room.name); })
+   .on(E.Reconnected, () => { $('led').className = 'led on'; showPeers(); })
    .on(E.Disconnected, () => { if(room) disconnect(); });
 }
 $('ringClose').onclick = () => { $('ring').hidden = true; };
@@ -350,16 +355,22 @@ function dest(){
 const destIds = () => { const d = dest(); return Array.isArray(d.to) ? {destinationIdentities:d.to} : {}; };
 
 /* ---------------- push to talk ---------------- */
-async function setTalk(on){
-  if(!room || talking === on) return;
+let talkChain = Promise.resolve();
+function setTalk(on){
+  if(!room || talking === on) return talkChain;
   talking = on;
   $('ptt').classList.toggle('live', on); $('pttText').textContent = on ? 'LIVE' : 'HOLD';
   $('led').className = on ? 'led live' : 'led on';
-  try{
-    if(on){ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({t:'talk', on:true, ...dest()})), {reliable:true}); }
-    await room.localParticipant.setMicrophoneEnabled(on || $('optOpen').checked);
-    if(!on){ await room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify({t:'talk', on:false})), {reliable:true}); }
-  }catch(e){ setStatus('Microphone: ' + e.message, true); }
+  const send = o => room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(o)), {reliable:true});
+  talkChain = talkChain.then(async () => {
+    if(!room) return;
+    try{
+      if(on) await send({t:'talk', on:true, ...dest()});
+      await room.localParticipant.setMicrophoneEnabled(on || $('optOpen').checked);
+      if(!on) await send({t:'talk', on:false});
+    }catch(e){ setStatus('Microphone: ' + e.message, true); }
+  });
+  return talkChain;
 }
 const ptt = $('ptt');
 ptt.addEventListener('pointerdown', e => { e.preventDefault(); $('latch').checked ? setTalk(!talking) : setTalk(true); });
@@ -449,7 +460,7 @@ async function registerDevice(online){
     has_mic:$('optMic').checked, has_camera:$('optCam').checked, has_speaker:$('optPlay').checked,
     online, last_seen:new Date().toISOString()
   });
-  if(error) setStatus('Registry: ' + error.message, true);
+  if(error){ console.warn('registry', error); $('registry').innerHTML = '<p class="mono dim">REGISTRY OFFLINE: ' + esc(error.message) + '</p>'; }
 }
 async function loadRegistry(){
   if(!sb) return;
