@@ -9,103 +9,265 @@
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Doto:wght@400;800&family=Space+Grotesk:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css">
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@400;800&family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
 <title>Morse</title>
 <style>
-  main{padding-bottom:48px}
-  .mrx{display:flex;flex-direction:column;gap:12px;margin-top:10px}
-  .mcard{border:1px solid var(--line);border-radius:14px;padding:12px 14px}
-  .mcard.live{border-color:var(--fg)}
-  .mcard .who{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-  .mrs{font-family:'Space Mono',monospace;font-size:1.25rem;line-height:1.5;letter-spacing:.14em;word-break:break-word;min-height:1.5em}
-  .txt{font-family:'Space Mono',monospace;font-size:1.05rem;line-height:1.5;margin-top:8px;word-break:break-word;min-height:1.5em}
-  .txt .part{opacity:.45}
-  [data-view="morse"] .txt{display:none}
-  [data-view="text"] .mrs{display:none}
-  [data-view="text"] .txt{margin-top:0;font-size:1.3rem}
-  .wpm{display:flex;align-items:center;gap:12px}
-  .wpm input[type=range]{flex:1}
-  .mtable{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px 10px;margin-top:10px;font-family:'Space Mono',monospace;font-size:.85rem}
-  .mtable b{display:inline-block;min-width:1.4em}
-  .linkback{display:inline-block;margin-top:6px}
+  :root{--bg:#0a0a0a;--panel:#141414;--fg:#f4f4f4;--dim:#9b9b9b;--line:#2c2c2c;--dot:#ffd24a;--dash:#5ec8ff;--ok:#4be08a;--red:#ff5a4a}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:'Space Grotesk',system-ui,sans-serif;font-size:17px;line-height:1.4}
+  body{display:grid;grid-template-rows:auto 1fr auto;grid-template-areas:"head" "stage" "key";height:100dvh;overflow:hidden}
+  button{font:inherit;color:inherit;cursor:pointer}
+  .doto{font-family:'Doto','Space Mono',monospace;font-weight:800}
+  .mono{font-family:'Space Mono',monospace}
+  .dim{color:var(--dim)}
+
+  /* ---- header ---- */
+  header{grid-area:head;display:flex;align-items:center;gap:10px;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top));border-bottom:1px solid var(--line)}
+  .back{color:var(--dim);text-decoration:none;font-size:.9rem;white-space:nowrap}
+  .logo{font-size:1.5rem;letter-spacing:.04em}
+  .led{width:12px;height:12px;border-radius:50%;background:#444;flex:none}
+  .led.on{background:var(--ok)} .led.live{background:var(--red);box-shadow:0 0 10px var(--red)}
+  .grow{flex:1}
+  .pill{font-family:'Space Mono',monospace;font-size:.78rem;padding:6px 10px;border:1px solid var(--line);border-radius:999px;color:var(--dim);white-space:nowrap}
+  .pill.on{color:var(--ok);border-color:#235c3a}
+  .hbtn{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:8px 14px;font-weight:600;min-height:40px}
+  .hbtn.go{background:var(--fg);color:#000;border-color:var(--fg)}
+  .hbtn.round{width:40px;padding:0;font-weight:700}
+
+  /* ---- stage (messages / learn / chart) ---- */
+  .stage{grid-area:stage;overflow-y:auto;padding:0 14px 16px;min-height:0}
+  .tabs{position:sticky;top:0;z-index:2;display:flex;gap:8px;padding:12px 0;background:var(--bg)}
+  .tabs button{flex:1;position:relative;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px 8px;font-weight:600;font-size:1rem}
+  .tabs button.on{background:var(--fg);color:#000;border-color:var(--fg)}
+  .tabs button.ping::after{content:'';position:absolute;top:8px;right:10px;width:10px;height:10px;border-radius:50%;background:var(--red)}
+  .note{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px 14px;margin-bottom:12px}
+  .note a{color:var(--fg)}
+  .note.bad{border-color:var(--red)}
+  .card{border:1px solid var(--line);background:var(--panel);border-radius:18px;padding:14px 16px;margin-bottom:12px}
+  .card h2{margin:0 0 8px;font-size:1.05rem;letter-spacing:.02em}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .btn{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px 16px;font-weight:600;min-height:46px}
+  .btn.solid{background:var(--fg);color:#000;border-color:var(--fg)}
+  .btn:disabled{opacity:.45}
+  .small{font-size:.9rem}
+
+  /* ---- symbols ---- */
+  .sym{display:inline-block;vertical-align:middle;margin:0 4px}
+  .sym.dot{width:16px;height:16px;border-radius:50%;background:var(--dot)}
+  .sym.dash{width:44px;height:16px;border-radius:8px;background:var(--dash)}
+  .sym.tiny.dot{width:9px;height:9px;margin:0 2px}
+  .sym.tiny.dash{width:24px;height:9px;border-radius:5px;margin:0 2px}
+  .sym.pending{opacity:.28}
+  .sym.playing{transform:scale(1.35);filter:brightness(1.3)}
+  .lgap{display:inline-block;width:10px}
+  .wgap{display:inline-block;width:26px}
+
+  /* ---- how-to card ---- */
+  .how .step{display:flex;align-items:center;gap:14px;padding:10px 0;border-top:1px solid var(--line)}
+  .how .step:first-of-type{border-top:0}
+  .how .ico{width:78px;text-align:center;flex:none}
+  .how b{font-size:1.1rem}
+  .how .eg{margin-top:6px}
+
+  /* ---- message cards ---- */
+  .mcard{border:1px solid var(--line);background:var(--panel);border-radius:18px;padding:12px 16px;margin-bottom:12px}
+  .mcard.live{border-color:var(--red)}
+  .chead{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+  .cname{font-family:'Space Mono',monospace;font-size:.8rem;color:var(--dim);letter-spacing:.06em}
+  .state{font-family:'Space Mono',monospace;font-size:.75rem;letter-spacing:.03em}
+  .state.live{color:var(--red)} .state.wait{color:var(--dot)} .state.dim{color:var(--dim)} .state.ok{color:var(--ok)}
+  .ctext{font-size:1.9rem;font-weight:600;line-height:1.25;word-break:break-word;min-height:1.25em}
+  .ctext .part{opacity:.4}
+  .cmrs{margin-top:8px;line-height:1.9;min-height:1.2em}
+  .empty{padding:18px 4px;color:var(--dim);text-align:center}
+
+  .typebox{display:flex;gap:8px}
+  .typebox input{flex:1;min-width:0;border:1px solid var(--line);background:#0e0e0e;color:var(--fg);border-radius:14px;padding:12px 14px;font:inherit;font-size:1rem}
+
+  /* ---- learn ---- */
+  .lstrip{display:flex;gap:6px;overflow-x:auto;padding-bottom:10px;margin-bottom:6px}
+  .lstrip button{flex:none;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-weight:700}
+  .lstrip button.learned{border-color:var(--ok);color:var(--ok)}
+  .lstrip button.cur{background:var(--fg);color:#000;border-color:var(--fg)}
+  .learn{text-align:center}
+  .lBig{font-size:6.5rem;line-height:1;margin:6px 0}
+  .lPat{min-height:36px;margin:10px 0}
+  .lMsg{min-height:3.2em;font-size:1.1rem;font-weight:500}
+  .lMsg.ok{color:var(--ok)} .lMsg.bad{color:var(--red)}
+  .shake{animation:shake .45s}
+  @keyframes shake{20%{transform:translateX(-8px)}40%{transform:translateX(8px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
+  .learn .row{justify-content:center;margin-top:8px}
+
+  /* ---- chart ---- */
+  .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+  .tile{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:10px 6px;text-align:center}
+  .tile b{display:block;font-size:1.5rem;margin-bottom:4px}
+  .tile .sym.dot{width:10px;height:10px;margin:0 2px} .tile .sym.dash{width:26px;height:10px;border-radius:5px;margin:0 2px}
+  .tile.playing{border-color:var(--fg)}
+
+  /* ---- key area (always visible, right next to everything) ---- */
+  .keyarea{grid-area:key;border-top:1px solid var(--line);background:#0f0f0f;padding:10px 14px calc(10px + env(safe-area-inset-bottom));min-height:0}
+  .sendto{font-family:'Space Mono',monospace;font-size:.78rem;letter-spacing:.05em;margin-bottom:8px;color:var(--dim)}
+  .sendto.live{color:var(--ok)} .sendto.wait{color:var(--dot)} .sendto.prac{color:var(--dash)}
+  .live-box{display:flex;align-items:center;gap:12px;min-height:60px;border:1px solid var(--line);border-radius:14px;padding:8px 12px;background:var(--panel)}
+  .liveSyms{flex:1;min-height:20px}
+  .liveLetter{font-size:2.6rem;line-height:1;min-width:1.4em;text-align:center}
+  .liveLetter.part{opacity:.5}
+  .mystate{font-family:'Space Mono',monospace;font-size:.78rem;letter-spacing:.03em;margin:8px 0 2px;line-height:1.3}
+  .mystate.wait{color:var(--dot)} .mystate.ok{color:var(--ok)} .mystate.dim{color:var(--dim)}
+  .actions{display:flex;gap:8px;margin-bottom:8px}
+  .act{flex:1;border:1px solid var(--line);background:var(--panel);border-radius:14px;min-height:58px;padding:6px 4px;font-weight:700;font-size:.82rem;line-height:1.25}
+  .act:active{background:#262626}
+  .act.fin{border-color:#235c3a;color:var(--ok)}
+  .act:disabled{opacity:.35}
+  .how .ico.small{font-size:.78rem}
+  .liveHint{font-size:.92rem;color:var(--dim);min-height:1.3em}
+  .key{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;height:150px;margin:8px 0;border-radius:28px;border:2px solid #3b3b3b;background:linear-gradient(#1d1d1d,#131313);touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
+  .key .big{font-size:2.1rem;line-height:1.1}
+  .key .sub{font-size:.9rem;color:var(--dim)}
+  .key.isdot{border-color:var(--dot);background:#2a2410}
+  .key.isdash{border-color:var(--dash);background:#102230}
+  .key.auto{border-color:var(--ok)}
+  .key .fill{position:absolute;left:0;bottom:0;height:8px;width:0;background:var(--dot)}
+  .key.isdash .fill{background:var(--dash)}
+  .legend{display:flex;justify-content:space-between;gap:6px;font-size:.9rem;margin-bottom:8px;text-align:center}
+  .legend div{flex:1}
+  .kbd{display:none}
+  @media (pointer:fine){.kbd{display:block;text-align:center;color:var(--dim);font-size:.85rem;margin:-2px 0 8px}}
+  .ctrls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .speed{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:14px;padding:4px;background:var(--panel)}
+  .speed button{width:42px;height:42px;border-radius:10px;border:0;background:#222;font-size:1.3rem;font-weight:700}
+  .speed span{min-width:70px;text-align:center;font-weight:600}
+  .tog{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:0 12px;height:50px;font-weight:600;font-size:.9rem;color:var(--dim)}
+  .tog[aria-pressed="true"]{color:var(--fg);border-color:var(--ok)}
+  .tog[aria-pressed="true"]::before{content:'\25CF  ';color:var(--ok)}
+  .tog[aria-pressed="false"]::before{content:'\25CB  '}
+
+  @media (max-height:720px){.key{height:112px}.keyarea .live-box{min-height:50px}.liveLetter{font-size:2.1rem}}
+  @media (min-width:860px){
+    body{grid-template-columns:430px 1fr;grid-template-rows:auto 1fr;grid-template-areas:"head head" "key stage"}
+    .keyarea{border-top:0;border-right:1px solid var(--line);overflow-y:auto;padding:16px 18px}
+    .stage{padding:0 22px 22px}
+    .key{height:190px}
+  }
 </style>
 </head>
 <body>
 
 <header>
-  <div class="brand">
-    <span class="led" id="led"></span>
-    <span class="doto logo">MORSE</span>
-  </div>
-  <div class="mono dim right" id="who">OFFLINE</div>
+  <a class="back" href="../">&larr; Intercom</a>
+  <span class="led" id="led"></span>
+  <span class="doto logo">MORSE</span>
+  <span class="grow"></span>
+  <span class="pill" id="pill">OFFLINE</span>
+  <button class="hbtn go" id="connect">Connect</button>
+  <button class="hbtn" id="disconnect" hidden>Disconnect</button>
+  <button class="hbtn round" id="help" aria-label="How does this work?">?</button>
 </header>
 
-<main>
-<section class="tab active">
-
-  <div class="panel">
-    <div class="label"><span>01</span>Connection</div>
-    <p class="mono dim" id="st">NOT CONNECTED</p>
-    <p class="dim small-text" id="needSetup" hidden>This page uses the same server, room and name as your intercom. Set them up in the intercom first, then come back here.<br><a class="linkback" href="../">Open the intercom</a></p>
-    <p class="dim small-text" id="sharedTok" hidden>This phone joins with a ready-made pass that the intercom page uses too. Close the intercom tab before connecting here, or it will be disconnected.</p>
-    <button class="btn solid wide" id="connect">Connect</button>
-    <button class="btn danger wide" id="disconnect" hidden>Disconnect</button>
+<div class="stage" id="stage">
+  <div class="tabs" role="tablist">
+    <button data-pane="talk" id="tabTalk" class="on" role="tab">Messages</button>
+    <button data-pane="learn" role="tab">Learn</button>
+    <button data-pane="chart" role="tab">Chart</button>
   </div>
 
-  <div class="panel">
-    <div class="label"><span>02</span>Key</div>
-    <button class="ptt" id="key" aria-label="Morse key">
-      <span class="ptt-dots"></span>
-      <span class="ptt-text doto" id="keyText">KEY</span>
-    </button>
-    <p class="mono dim center" id="keyHint">TAP = DOT / HOLD = DASH / SPACE BAR WORKS TOO</p>
-    <div class="wpm">
-      <span class="mono dim">SPEED</span>
-      <input type="range" id="wpm" min="5" max="25" step="1" value="12" aria-label="Speed in words per minute">
-      <span class="mono" id="wpmTxt">12 WPM</span>
-    </div>
-    <p class="mono dim" id="wpmInfo"></p>
-    <div class="switches">
-      <label class="sw"><span>Hear my own beeps</span><input type="checkbox" id="optSide" checked><i></i></label>
-      <label class="sw"><span>Hear incoming beeps</span><input type="checkbox" id="optHear" checked><i></i></label>
-    </div>
+  <div class="note" id="needSetup" hidden>
+    <b>Set up the intercom first.</b><br>This page uses the same server, room and name as your intercom.<br><a href="../">Open the intercom</a>
   </div>
-
-  <div class="panel">
-    <div class="label"><span>03</span>Type to send</div>
-    <div class="send-row">
-      <input id="txtIn" placeholder="Type text, it is sent as morse" maxlength="200" autocomplete="off">
-      <button class="btn solid" id="txtSend">Send</button>
-    </div>
-    <button class="btn ghost small" id="txtStop" hidden>Stop</button>
+  <div class="note" id="sharedTok" hidden>
+    This phone joins with a pass that the intercom page uses too. Close the intercom tab before you press Connect here.
   </div>
+  <div class="note bad" id="stNote" hidden></div>
 
-  <div class="panel">
-    <div class="label"><span>04</span>Received</div>
-    <div class="chips" id="viewChips">
-      <button class="chip on" data-view="both">Both</button>
-      <button class="chip" data-view="morse">Morse</button>
-      <button class="chip" data-view="text">Text</button>
+  <!-- ===== MESSAGES ===== -->
+  <section class="pane" id="pane-talk">
+    <div class="card how" id="how">
+      <h2>HOW TO SEND MORSE</h2>
+      <div class="step"><div class="ico"><i class="sym dot"></i></div><div><b>TAP</b> the big button quickly<div class="dim small">makes a dot</div></div></div>
+      <div class="step"><div class="ico"><i class="sym dash"></i></div><div><b>HOLD</b> it a little longer<div class="dim small">makes a dash</div></div></div>
+      <div class="step"><div class="ico small"><b>LETTER</b></div><div>Press <b>NEXT LETTER</b> when a letter is complete<div class="dim small">the letter then appears for both of you</div></div></div>
+      <div class="step"><div class="ico small"><b>SPACE</b></div><div>Press <b>SPACE</b> between words<div class="dim small">when you are done, press <b>FINISHED</b> so the other person knows it is their turn</div></div></div>
+      <div class="eg"><span class="dim small">Try S.O.S.:</span> <i class="sym dot tiny"></i><i class="sym dot tiny"></i><i class="sym dot tiny"></i><span class="lgap"></span><i class="sym dash tiny"></i><i class="sym dash tiny"></i><i class="sym dash tiny"></i><span class="lgap"></span><i class="sym dot tiny"></i><i class="sym dot tiny"></i><i class="sym dot tiny"></i></div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn solid" id="goLearn">Learn it step by step</button>
+        <button class="btn" id="hideHow">Hide this</button>
+      </div>
     </div>
-    <div class="mrx" id="rx" data-view="both"><p class="mono dim" id="rxEmpty">NOTHING YET</p></div>
-    <div class="row gap" style="margin-top:12px">
-      <button class="btn ghost" id="copyTxt">Copy text</button>
-      <button class="btn ghost" id="copyMrs">Copy morse</button>
-      <button class="btn ghost" id="clearRx">Clear</button>
+
+    <div class="row" style="justify-content:space-between;margin:4px 0 8px">
+      <span class="mono dim small">WHAT WAS SENT AND RECEIVED</span>
+      <span class="row"><button class="btn small" id="copyTxt" style="min-height:38px;padding:6px 12px">Copy text</button><button class="btn small" id="clearRx" style="min-height:38px;padding:6px 12px">Clear</button></span>
     </div>
-    <p class="mono dim center" id="msgInfo"></p>
-  </div>
+    <div id="rx"><div class="empty" id="rxEmpty">Nothing yet. Press the big button, or wait for someone to send.</div></div>
 
-  <div class="panel">
-    <div class="label"><span>05</span>Chart</div>
-    <details class="adv"><summary>Show the morse alphabet</summary>
-      <div class="mtable" id="chart"></div>
-    </details>
-  </div>
+    <div class="card">
+      <h2>OR TYPE IT</h2>
+      <div class="typebox">
+        <input id="txtIn" placeholder="Type words, they are sent as morse" maxlength="200" autocomplete="off">
+        <button class="btn solid" id="txtSend">Send</button>
+      </div>
+      <button class="btn small" id="txtStop" hidden style="margin-top:8px">Stop</button>
+    </div>
+  </section>
 
-</section>
-</main>
+  <!-- ===== LEARN ===== -->
+  <section class="pane" id="pane-learn" hidden>
+    <div class="lstrip" id="lstrip" aria-label="Pick a letter"></div>
+    <div class="card learn">
+      <div class="mono dim small" id="lCount"></div>
+      <div class="lBig doto" id="lBig">E</div>
+      <div class="lPat" id="lPat"></div>
+      <div class="lMsg" id="lMsg"></div>
+      <div class="row">
+        <button class="btn solid" id="lHear">&#9654; Hear it</button>
+        <button class="btn" id="lSkip">Skip &rarr;</button>
+        <button class="btn" id="lMix" aria-pressed="false">Mix in old letters: off</button>
+      </div>
+    </div>
+    <p class="dim small">Use the big button below. Nothing is sent while you learn. A green letter means you already got it right.</p>
+  </section>
+
+  <!-- ===== CHART ===== -->
+  <section class="pane" id="pane-chart" hidden>
+    <p class="dim" style="margin-top:0">Tap a letter to hear it. You can still use the big button to send while you look at this.</p>
+    <div class="tiles" id="tiles"></div>
+  </section>
+</div>
+
+<!-- everything for sending sits right here, next to the button -->
+<div class="keyarea">
+  <div class="sendto prac" id="sendTo"></div>
+  <div class="live-box">
+    <div class="liveSyms" id="liveSyms"></div>
+    <div class="liveLetter doto" id="liveLetter">&middot;</div>
+  </div>
+  <div class="mystate dim" id="myState"></div>
+  <div class="liveHint" id="liveHint"></div>
+
+  <button class="key" id="key" aria-label="Morse key. Tap for dot, hold for dash.">
+    <span class="big doto" id="keyBig">PRESS</span>
+    <span class="sub" id="keySub">tap = dot &nbsp; hold = dash</span>
+    <i class="fill" id="keyFill"></i>
+  </button>
+  <div class="actions">
+    <button class="act" id="btnLetter">NEXT<br>LETTER</button>
+    <button class="act" id="btnSpace">SPACE<br>NEW WORD</button>
+    <button class="act fin" id="btnFin">FINISHED<br>&#10003; I AM DONE</button>
+  </div>
+  <div class="legend">
+    <div><i class="sym dot tiny"></i> TAP<br><span class="dim" id="thrTxt"></span></div>
+    <div><i class="sym dash tiny"></i> HOLD<br><span class="dim">longer</span></div>
+    <div>NEXT LETTER<br><span class="dim">after each one</span></div>
+  </div>
+  <div class="kbd">Keyboard: SPACE BAR = key, ENTER = next letter</div>
+
+  <div class="ctrls">
+    <div class="speed"><button id="slower" aria-label="Slower">&minus;</button><span id="wpmTxt"></span><button id="faster" aria-label="Faster">+</button></div>
+    <button class="tog" id="tSide" aria-pressed="true">Hear my beeps</button>
+    <button class="tog" id="tHear" aria-pressed="true">Hear their beeps</button>
+  </div>
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.5.7/dist/livekit-client.umd.min.js"></script>
 <script>
@@ -131,20 +293,41 @@ const MORSE = {
   ':':'---...', ';':'-.-.-.', '=':'-...-', '+':'.-.-.', '-':'-....-', '_':'..--.-', '"':'.-..-.', '$':'...-..-', '@':'.--.-.'
 };
 const REV = Object.fromEntries(Object.entries(MORSE).map(([k, v]) => [v, k]));
-$('chart').innerHTML = Object.entries(MORSE).map(([k, v]) => `<div><b>${esc(k)}</b> ${v}</div>`).join('');
+// easiest letters first
+const SEQ = 'ETIANMSOHRDLUCGWFYPBVKJXQZ1234567890'.split('');
+const sym = (c, cls = '') => `<i class="sym ${c === '.' ? 'dot' : 'dash'} ${cls}"></i>`;
+const symsHtml = (code, cls = '') => [...code].map(c => sym(c, cls)).join('');
+const words = code => { const w = [...code].map(c => c === '.' ? 'tap' : 'hold').join(', then '); return w.charAt(0).toUpperCase() + w.slice(1); };
+// compare what was keyed so far with the wanted letter
+function judge(entry, code){
+  if(entry === code) return 'done';
+  if(code.startsWith(entry)) return 'ok';
+  if(entry.startsWith(code)) return 'extra';
+  let i = 0; while(entry[i] === code[i]) i++;
+  if(code[i] === '-' && entry[i] === '.') return 'short';
+  if(code[i] === '.' && entry[i] === '-') return 'long';
+  return 'extra';
+}
 
 /* ---------------- settings ---------------- */
-let wpm = Math.max(5, Math.min(25, store.get('morseWpm', 12)));
+let wpm = Math.max(5, Math.min(25, store.get('morseWpm', 8)));
 const unit = () => 1200 / wpm;                        // length of one dot in ms
 function showWpm(){
-  $('wpm').value = wpm; $('wpmTxt').textContent = wpm + ' WPM';
-  $('wpmInfo').textContent = 'DOT ' + Math.round(unit()) + ' MS / DASH ' + Math.round(unit() * 3) + ' MS. A PRESS UNDER ' + Math.round(unit() * 2) + ' MS COUNTS AS A DOT';
+  $('wpmTxt').textContent = wpm + ' WPM';
+  $('thrTxt').textContent = 'under ' + (unit() * 2 / 1000).toFixed(2).replace(/0$/, '') + ' s';
 }
-$('wpm').oninput = () => { wpm = parseInt($('wpm').value, 10) || 12; store.set('morseWpm', wpm); showWpm(); };
+function setWpm(n){ wpm = Math.max(5, Math.min(25, n)); store.set('morseWpm', wpm); showWpm(); }
+$('slower').onclick = () => setWpm(wpm - 1);
+$('faster').onclick = () => setWpm(wpm + 1);
 showWpm();
-for(const id of ['optSide', 'optHear']){ $(id).checked = store.get('morse_' + id, true); $(id).onchange = () => store.set('morse_' + id, $(id).checked); }
+for(const [id, key] of [['tSide', 'morse_optSide'], ['tHear', 'morse_optHear']]){
+  const b = $(id); b.setAttribute('aria-pressed', String(store.get(key, true)));
+  b.onclick = () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); store.set(key, on); };
+}
+const sideOn = () => $('tSide').getAttribute('aria-pressed') === 'true';
+const hearOn = () => $('tHear').getAttribute('aria-pressed') === 'true';
 
-/* ---------------- sound (sidetone and incoming beeps) ---------------- */
+/* ---------------- sound ---------------- */
 let ac = null, txG = null, rxG = null, rxStop = null;
 function audio(){
   try{
@@ -163,27 +346,68 @@ function beep(g, on){
 }
 document.addEventListener('pointerdown', audio, {passive:true});
 document.addEventListener('keydown', audio);
+// play a letter's sound (used by "Hear it" and the chart)
+let playTok = 0;
+async function playCode(code, onSym){
+  const tok = ++playTok; audio(); const u = unit();
+  for(let i = 0; i < code.length; i++){
+    if(tok !== playTok) return;
+    onSym && onSym(i); beep(txG, true); await sleep(code[i] === '.' ? u : u * 3); beep(txG, false); await sleep(u);
+  }
+  if(tok === playTok) onSym && onSym(-1);
+}
 
-/* ---------------- decoding and display ---------------- */
+/* ---------------- panes ---------------- */
+let pane = 'talk';
+const practice = () => pane === 'learn';
+function setPane(p){
+  pane = p; stopSend = true; playTok++;
+  document.querySelectorAll('.tabs button').forEach(b => { const on = b.dataset.pane === p; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+  document.querySelectorAll('.pane').forEach(el => { el.hidden = el.id !== 'pane-' + p; });
+  if(p === 'talk') $('tabTalk').classList.remove('ping');
+  if(p === 'learn') learnRender();
+  refreshSendTo(); updateLive(); $('stage').scrollTop = 0;
+  hint(p === 'learn' ? 'Practice: copy the pattern shown above' : 'Press the big button to start');
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => setPane(b.dataset.pane));
+$('goLearn').onclick = () => setPane('learn');
+$('hideHow').onclick = () => { $('how').hidden = true; store.set('morseHideHow', true); };
+$('help').onclick = () => { $('how').hidden = false; store.set('morseHideHow', false); setPane('talk'); };
+$('how').hidden = !!store.get('morseHideHow', false);
+function refreshSendTo(){
+  const el = $('sendTo'); let t, cls;
+  if(practice()){ t = 'PRACTICE: NOTHING IS SENT'; cls = 'prac'; }
+  else if(room){ const n = room.remoteParticipants.size; t = n ? 'SENDING TO ' + n + (n === 1 ? ' DEVICE' : ' DEVICES') : 'CONNECTED, NOBODY ELSE HERE YET'; cls = n ? 'live' : 'wait'; }
+  else { t = 'NOT CONNECTED: PRACTICE ONLY'; cls = 'prac'; }
+  el.textContent = t; el.className = 'sendto ' + cls;
+  for(const id of ['btnLetter', 'btnSpace', 'btnFin']) $(id).disabled = practice();
+  $('myState').hidden = practice();
+}
+const hint = t => { $('liveHint').textContent = t; };
+
+/* ---------------- decoding and message cards ---------------- */
 const logs = new Map();                               // id -> {name, morse, cur, text, el}
+function morseHtml(s){
+  return [...s.slice(-300)].map(c => c === '.' ? sym('.', 'tiny') : c === '-' ? sym('-', 'tiny') : c === '/' ? '<span class="wgap"></span>' : '<span class="lgap"></span>').join('');
+}
 function getLog(id, name){
   let L = logs.get(id);
   if(!L){
     $('rxEmpty')?.remove();
     const el = document.createElement('div'); el.className = 'mcard';
-    el.innerHTML = '<div class="who"><span class="mono dim"></span></div><div class="mrs"></div><div class="txt"></div>';
+    el.innerHTML = '<div class="chead"><span class="cname"></span><span class="state" hidden></span></div><div class="ctext"></div><div class="cmrs"></div>';
     $('rx').appendChild(el);
-    L = {name, morse:'', cur:'', text:'', el}; logs.set(id, L);
+    L = {name, morse:'', cur:'', text:'', el, mine:id === 'me', state:'', pt:null}; logs.set(id, L);
   }
   if(name && L.name !== name) L.name = name;
   return L;
 }
 function render(L){
-  L.el.querySelector('.mono').textContent = L.name.toUpperCase();
-  L.el.querySelector('.mrs').textContent = L.morse;
+  L.el.querySelector('.cname').textContent = (L.name || '').toUpperCase();
   const part = L.cur ? `<span class="part">${esc(REV[L.cur] || '\u2026')}</span>` : '';
-  L.el.querySelector('.txt').innerHTML = esc(L.text) + part;
-  const box = $('rx'); if(box.scrollHeight > box.clientHeight) L.el.scrollIntoView({block:'nearest'});
+  L.el.querySelector('.ctext').innerHTML = (L.text || part) ? esc(L.text) + part : '<span class="dim">&hellip;</span>';
+  L.el.querySelector('.cmrs').innerHTML = morseHtml(L.morse);
+  if(pane === 'talk') L.el.scrollIntoView({block:'nearest'});
 }
 function flush(L){ if(L.cur){ L.text += REV[L.cur] || '?'; L.cur = ''; } }
 // tokens: '.' and '-' are symbols, ' ' ends a letter, '/' ends a word
@@ -194,90 +418,225 @@ function feed(id, name, tok){
   else if(tok === '/'){ flush(L); if(L.text && !L.text.endsWith(' ')) L.text += ' '; if(!L.morse.endsWith('/ ')) L.morse += '/ '; }
   render(L);
 }
-$('viewChips').onclick = e => {
-  const b = e.target.closest('button'); if(!b) return;
-  $('rx').dataset.view = b.dataset.view;
-  document.querySelectorAll('#viewChips .chip').forEach(c => c.classList.toggle('on', c === b));
-};
-function allText(fn){ return [...logs.values()].map(L => (L.name ? L.name + ': ' : '') + fn(L)).join('\n'); }
-async function copy(t, msg){
-  try{ await navigator.clipboard.writeText(t); $('msgInfo').textContent = msg; }catch{ $('msgInfo').textContent = 'COPY FAILED, SELECT THE TEXT AND COPY IT'; }
+async function copy(t){
+  try{ await navigator.clipboard.writeText(t); hint('Copied'); }catch{ hint('Could not copy. Select the text and copy it.'); }
 }
-$('copyTxt').onclick = () => { const t = allText(L => (L.text + (L.cur ? (REV[L.cur] || '?') : '')).trim()); if(t) copy(t, 'TEXT COPIED'); };
-$('copyMrs').onclick = () => { const t = allText(L => L.morse.trim()); if(t) copy(t, 'MORSE COPIED'); };
-$('clearRx').onclick = () => { logs.clear(); $('rx').innerHTML = '<p class="mono dim" id="rxEmpty">NOTHING YET</p>'; $('msgInfo').textContent = ''; };
+$('copyTxt').onclick = () => { const t = [...logs.values()].map(L => (L.name ? L.name + ': ' : '') + (L.text + (L.cur ? (REV[L.cur] || '?') : '')).trim()).join('\n'); if(t.trim()) copy(t); };
+$('clearRx').onclick = () => { logs.clear(); $('rx').innerHTML = '<div class="empty" id="rxEmpty">Nothing yet. Press the big button, or wait for someone to send.</div>'; liveLast = ''; lastTok = ''; updateLive(); setMine(); };
+
+/* ---------------- live strip next to the key ---------------- */
+let liveLast = '';
+const curEntry = () => practice() ? learn.entry : (logs.get('me')?.cur || '');
+function updateLive(){
+  const cur = curEntry();
+  $('liveSyms').innerHTML = cur ? symsHtml(cur) : '<span class="dim">your dots and dashes show here</span>';
+  const g = cur ? (REV[cur] || '?') : (practice() ? '' : liveLast);
+  $('liveLetter').textContent = g || '\u00B7'; $('liveLetter').classList.toggle('part', !!cur);
+}
+
+/* ---------------- who is still sending, who has finished ---------------- */
+const STATE = {
+  beeping:['\u25CF BEEPING', 'live'],
+  sending:['\u270E STILL SENDING...', 'wait'],
+  paused:['\u2026 PAUSED, NOT FINISHED', 'dim'],
+  done:['\u2713 FINISHED. YOUR TURN', 'ok']
+};
+function stateLabel(L, s){
+  if(L.mine){ if(s === 'done') return '\u2713 FINISHED'; if(s === 'sending' || s === 'paused') return '\u270E NOT FINISHED YET'; }
+  return STATE[s][0];
+}
+function setState(L, s){
+  clearTimeout(L.pt); L.state = s;
+  const el = L.el.querySelector('.state'); el.hidden = !s; el.textContent = s ? stateLabel(L, s) : ''; el.className = 'state ' + (s ? STATE[s][1] : '');
+  L.el.classList.toggle('live', s === 'beeping');
+  if(s === 'sending') L.pt = setTimeout(() => setState(L, 'paused'), 8000);   // quiet for 8 s without FINISHED
+  if(L.mine) setMine();
+}
+// what the other person sees about me, shown right next to my key
+function setMine(){
+  const L = logs.get('me'), el = $('myState');
+  if(!L || !L.state){ el.textContent = 'YOU HAVE NOT SENT ANYTHING YET'; el.className = 'mystate dim'; return; }
+  const done = L.state === 'done';
+  el.textContent = done ? '\u2713 FINISHED: THEY SEE THAT THEY CAN ANSWER' : '\u270E NOT FINISHED: THEY SEE YOU ARE STILL SENDING';
+  el.className = 'mystate ' + (done ? 'ok' : 'wait');
+}
 
 /* ---------------- sending ---------------- */
 let room = null, LK = null;
-let keyed = false, downAt = 0, tLetter = null, tWord = null;
+let keyed = false, downAt = 0, sending = false, stopSend = false, lastTok = '';
 function pub(o){
-  if(!room) return;
+  if(!room || practice()) return;
   try{ room.localParticipant.publishData(utf8(JSON.stringify({t:'morse', u:Math.round(unit()), ...o})), {reliable:true}).catch(() => {}); }catch{}
 }
 function setLed(){ $('led').className = 'led ' + (keyed || rxCount > 0 ? 'live' : room ? 'on' : ''); }
-function down(){
-  clearTimeout(tLetter); clearTimeout(tWord);
-  pub({e:'d'});
-  if($('optSide').checked) beep(txG, true);
-  keyed = true; $('key').classList.add('live'); $('keyText').textContent = 'SEND'; setLed();
+function keyUI(on, auto){
+  const k = $('key');
+  k.classList.toggle('auto', !!(on && auto)); k.classList.remove('isdot', 'isdash');
+  $('keyFill').style.width = '0';
+  $('keyBig').textContent = on ? (auto ? 'SENDING' : 'DOT') : 'PRESS';
+  $('keySub').textContent = on ? (auto ? 'typed text is going out' : 'keep holding for a dash') : 'tap = dot   hold = dash';
 }
-function up(k){
-  pub({e:'u', k});
-  beep(txG, false);
-  keyed = false; $('key').classList.remove('live'); $('keyText').textContent = 'KEY'; setLed();
-  feed('me', 'You', k);
+function tick(){
+  if(!keyed || sending) return;
+  const dur = performance.now() - downAt, thr = unit() * 2, dash = dur >= thr, k = $('key');
+  k.classList.toggle('isdash', dash); k.classList.toggle('isdot', !dash);
+  $('keyBig').textContent = dash ? 'DASH' : 'DOT';
+  $('keySub').textContent = dash ? 'let go now for a dash' : 'let go now for a dot';
+  $('keyFill').style.width = Math.min(100, dur / thr * 100) + '%';
+  requestAnimationFrame(tick);
 }
-function gap(tok){ pub({e:'g', k:tok}); feed('me', 'You', tok); }
 function keyDown(){
   if(sending || keyed) return;
-  audio(); downAt = performance.now(); down();
+  audio(); keyed = true; downAt = performance.now();
+  pub({e:'d'});
+  if(!practice()) setState(getLog('me', 'You'), 'beeping');
+  if(sideOn()) beep(txG, true);
+  keyUI(true, false); setLed(); requestAnimationFrame(tick);
 }
 function keyUp(){
   if(sending || !keyed) return;
   const k = performance.now() - downAt < unit() * 2 ? '.' : '-';
-  up(k);
-  tLetter = setTimeout(() => gap(' '), unit() * 3);   // pause of 3 units ends the letter
-  tWord = setTimeout(() => gap('/'), unit() * 7);     // pause of 7 units ends the word
+  keyed = false; beep(txG, false); keyUI(false); setLed();
+  if(practice()){ learnSymbol(k); return; }
+  pub({e:'u', k}); lastTok = k; feed('me', 'You', k); updateLive();
+  setState(getLog('me', 'You'), 'sending');
+  hint('Press NEXT LETTER when this letter is complete');
 }
+function gap(tok){
+  const L = logs.get('me');
+  if(tok === ' ' && L && L.cur){ liveLast = REV[L.cur] || '?'; hint('Letter ' + liveLast + ' done. Key the next letter, or press SPACE for a new word.'); }
+  if(tok === '/') hint('Space added. Key the next word, or press FINISHED if you are done.');
+  lastTok = tok; pub({e:'g', k:tok}); feed('me', 'You', tok); updateLive();
+  const M = logs.get('me'); if(M && M.state !== 'done') setState(M, 'sending');
+}
+const canAct = () => !(sending || keyed || practice());
+function letterDone(){
+  if(!canAct()) return;
+  const L = logs.get('me');
+  if(!L || !L.cur){ hint('Key a letter first, then press NEXT LETTER'); return; }
+  gap(' ');
+}
+function spaceKey(){
+  if(!canAct()) return;
+  const L = logs.get('me');
+  if(!L || (!L.cur && !L.text) || (!L.cur && lastTok === '/')){ hint('Key a letter first, then press SPACE'); return; }
+  if(L.cur) gap(' ');
+  gap('/');
+}
+function finishMsg(){
+  if(keyed || practice() || sending) return;
+  const L = logs.get('me');
+  if(!L || (!L.text && !L.cur)){ hint('Nothing to finish yet. Key something first.'); return; }
+  if(L.state === 'done') return;
+  if(L.cur) gap(' ');
+  pub({e:'f'}); setState(L, 'done');
+  hint('Finished. Now the other person can answer.');
+}
+$('btnLetter').onclick = letterDone; $('btnSpace').onclick = spaceKey; $('btnFin').onclick = finishMsg;
+// keep the space bar working as the key after any button was clicked
+document.addEventListener('click', e => { const b = e.target.closest('button'); if(b && !b.closest('.typebox')) b.blur(); });
 const key = $('key');
 key.addEventListener('pointerdown', e => { e.preventDefault(); keyDown(); });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => key.addEventListener(ev, keyUp));
 key.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('keydown', e => {
   if(e.code === 'Space' && !e.repeat && document.activeElement === document.body){ e.preventDefault(); keyDown(); }
+  if(e.key === 'Enter' && !e.repeat && document.activeElement === document.body){ e.preventDefault(); letterDone(); }
 });
 document.addEventListener('keyup', e => { if(e.code === 'Space') keyUp(); });
 
-// text typed in, sent as correctly timed morse
-let sending = false, stopSend = false;
+// typed text is sent as correctly timed morse
 async function sendText(txt){
-  if(sending || keyed) return;
+  if(sending || keyed || practice()) return;
   audio(); sending = true; stopSend = false;
-  clearTimeout(tLetter); clearTimeout(tWord);
+  setState(getLog('me', 'You'), 'sending');
   $('txtSend').disabled = true; $('txtStop').hidden = false;
-  const u = unit(), words = txt.toUpperCase().split(/\s+/).filter(Boolean);
+  const u = unit(), list = txt.toUpperCase().split(/\s+/).filter(Boolean);
   try{
-    outer: for(const w of words){
+    outer: for(const w of list){
       let any = false;
       for(const ch of w){
         const code = MORSE[ch]; if(!code) continue;
         for(const k of code){
           if(stopSend) break outer;
-          down(); await sleep(k === '.' ? u : u * 3); up(k); await sleep(u);
+          pub({e:'d'}); if(sideOn()) beep(txG, true); keyUI(true, true); keyed = true; setLed();
+          await sleep(k === '.' ? u : u * 3);
+          pub({e:'u', k}); beep(txG, false); keyUI(false); keyed = false; setLed();
+          feed('me', 'You', k); updateLive();
+          await sleep(u);
         }
         any = true; await sleep(u * 2); gap(' ');
       }
       if(any){ await sleep(u * 4); gap('/'); }
     }
   }finally{
-    sending = false; keyed = false; beep(txG, false); setLed();
-    $('key').classList.remove('live'); $('keyText').textContent = 'KEY';
+    sending = false; keyed = false; beep(txG, false); keyUI(false); setLed();
     $('txtSend').disabled = false; $('txtStop').hidden = true;
   }
+  if(!stopSend) finishMsg();                          // typed text ends with FINISHED by itself
 }
 $('txtSend').onclick = () => { const t = $('txtIn').value.trim(); if(t){ sendText(t); $('txtIn').value = ''; } };
 $('txtIn').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); $('txtSend').click(); } });
 $('txtStop').onclick = () => { stopSend = true; };
+
+/* ---------------- learn mode ---------------- */
+const learn = {idx:0, entry:'', busy:false, mix:false, learned:new Set(store.get('morseLearned', []))};
+$('lstrip').innerHTML = SEQ.map((c, i) => `<button data-i="${i}">${esc(c)}</button>`).join('');
+$('lstrip').onclick = e => { const b = e.target.closest('button'); if(b) learnSet(parseInt(b.dataset.i, 10)); };
+function learnRender(playing = -1){
+  const ch = SEQ[learn.idx], code = MORSE[ch];
+  $('lBig').textContent = ch;
+  $('lCount').textContent = 'LETTER ' + (learn.idx + 1) + ' OF ' + SEQ.length + ' / ' + learn.learned.size + ' LEARNED';
+  $('lPat').innerHTML = [...code].map((c, i) => sym(c, (i < learn.entry.length ? '' : 'pending') + (i === playing ? ' playing' : ''))).join('');
+  document.querySelectorAll('#lstrip button').forEach((b, i) => { b.classList.toggle('cur', i === learn.idx); b.classList.toggle('learned', learn.learned.has(SEQ[i])); });
+  const cur = document.querySelector('#lstrip button.cur'); if(cur && cur.scrollIntoView) cur.scrollIntoView({block:'nearest', inline:'center'});
+}
+function learnMsg(t, cls){ const m = $('lMsg'); m.textContent = t; m.className = 'lMsg ' + (cls || ''); }
+function learnSet(i){
+  learn.idx = (i + SEQ.length) % SEQ.length; learn.entry = ''; learn.busy = false;
+  learnRender(); updateLive();
+  learnMsg('Now you try: ' + words(MORSE[SEQ[learn.idx]]) + '. Tip: press "Hear it" first.');
+}
+function learnNext(){
+  if(learn.mix && learn.learned.size > 1){
+    const pool = SEQ.filter(c => learn.learned.has(c) && c !== SEQ[learn.idx]);
+    if(pool.length && Math.random() < .5){ learnSet(SEQ.indexOf(pool[Math.floor(Math.random() * pool.length)])); return; }
+  }
+  learnSet(learn.idx + 1);
+}
+function learnSymbol(k){
+  if(learn.busy) return;
+  const ch = SEQ[learn.idx], code = MORSE[ch];
+  learn.entry += k;
+  const r = judge(learn.entry, code);
+  if(r === 'ok'){ learnRender(); updateLive(); learnMsg('Good. Keep going: ' + words(code.slice(learn.entry.length)).toLowerCase() + '.'); return; }
+  if(r === 'done'){
+    learn.busy = true; learn.learned.add(ch); store.set('morseLearned', [...learn.learned]);
+    learnRender(); updateLive(); learnMsg('Correct! ' + ch + ' is ' + words(code).toLowerCase() + '.', 'ok');
+    setTimeout(() => { if(pane === 'learn') learnNext(); }, 1300); return;
+  }
+  learn.busy = true;
+  const msg = r === 'short' ? 'That was too short for a dash. Hold the button a little longer.'
+            : r === 'long' ? 'That was too long for a dot. Tap it quickly.'
+            : 'Too many presses. ' + ch + ' only needs ' + code.length + '.';
+  learnMsg(msg + ' Try again: ' + words(code).toLowerCase() + '.', 'bad');
+  const pat = $('lPat'); pat.classList.remove('shake'); void pat.offsetWidth; pat.classList.add('shake');
+  setTimeout(() => { learn.entry = ''; learn.busy = false; if(pane === 'learn'){ learnRender(); updateLive(); } }, 900);
+}
+$('lHear').onclick = () => { learn.entry = ''; learnRender(); updateLive(); playCode(MORSE[SEQ[learn.idx]], i => learnRender(i)); };
+$('lSkip').onclick = () => learnNext();
+$('lMix').onclick = () => { learn.mix = !learn.mix; $('lMix').setAttribute('aria-pressed', String(learn.mix)); $('lMix').textContent = 'Mix in old letters: ' + (learn.mix ? 'on' : 'off'); };
+learnSet(Math.min(SEQ.length - 1, SEQ.findIndex(c => !learn.learned.has(c)) < 0 ? 0 : SEQ.findIndex(c => !learn.learned.has(c))));
+
+/* ---------------- chart ---------------- */
+const chartKeys = [...SEQ, ...Object.keys(MORSE).filter(k => !SEQ.includes(k))];
+$('tiles').innerHTML = chartKeys.map(k => `<button class="tile" data-k="${esc(k)}"><b class="doto">${esc(k)}</b>${symsHtml(MORSE[k])}</button>`).join('');
+$('tiles').onclick = e => {
+  const t = e.target.closest('.tile'); if(!t) return;
+  document.querySelectorAll('.tile.playing').forEach(x => x.classList.remove('playing'));
+  t.classList.add('playing');
+  playCode(MORSE[t.dataset.k], i => { if(i < 0) t.classList.remove('playing'); });
+};
 
 /* ---------------- receiving ---------------- */
 let rxCount = 0;
@@ -285,17 +644,22 @@ function onData(payload, p){
   let m; try{ m = JSON.parse(new TextDecoder().decode(payload)); }catch{ return; }
   if(!m || m.t !== 'morse') return;
   const id = p?.identity || '?', name = p?.name || id;
+  if(pane !== 'talk') $('tabTalk').classList.add('ping');
   if(m.e === 'd'){
     rxCount++; setLed();
-    if($('optHear').checked){ audio(); beep(rxG, true); clearTimeout(rxStop); rxStop = setTimeout(() => { beep(rxG, false); rxCount = 0; setLed(); }, 3000); }
-    getLog(id, name).el.classList.add('live');
+    if(hearOn()){ audio(); beep(rxG, true); clearTimeout(rxStop); rxStop = setTimeout(() => { beep(rxG, false); rxCount = 0; setLed(); }, 3000); }
+    setState(getLog(id, name), 'beeping');
   }else if(m.e === 'u'){
     rxCount = Math.max(0, rxCount - 1); setLed();
     clearTimeout(rxStop); beep(rxG, false);
-    const L = getLog(id, name); L.el.classList.remove('live');
+    const L = getLog(id, name);
     if(m.k === '.' || m.k === '-') feed(id, name, m.k);
+    setState(L, 'sending');
   }else if(m.e === 'g'){
-    if(m.k === ' ' || m.k === '/') feed(id, name, m.k);
+    if(m.k === ' ' || m.k === '/'){ feed(id, name, m.k); setState(getLog(id, name), 'sending'); }
+  }else if(m.e === 'f'){
+    setState(getLog(id, name), 'done');
+    if(hearOn()){ audio(); [0, 260].forEach(d => { setTimeout(() => beep(rxG, true), d); setTimeout(() => beep(rxG, false), d + 130); }); }   // two short beeps: over
   }
 }
 
@@ -311,23 +675,24 @@ async function forgeToken(keyId, secret, roomName, identity, name, days){
   const sig = await crypto.subtle.sign('HMAC', k, utf8(head + '.' + body));
   return head + '.' + body + '.' + b64u(sig);
 }
-const status = (t, bad) => { $('st').textContent = t; $('st').style.color = bad ? 'var(--red)' : ''; };
+function status(t, bad){ const n = $('stNote'); n.hidden = !t; n.textContent = t || ''; n.classList.toggle('bad', !!bad); }
 function creds(){
   const c = {url:store.get('lkUrl', ''), room:store.get('lkRoom', '') || 'house', key:store.get('lkKey', ''), secret:store.get('lkSecret', ''), token:store.get('lkToken', ''), name:store.get('devName', '') || 'Device'};
   c.forge = !!(c.key && c.secret); c.ok = !!(c.url && (c.forge || c.token));
   return c;
 }
-function peers(){
-  if(!room) return;
-  const n = room.remoteParticipants.size;
-  status('Room "' + room.name + '" / ' + (n ? n + (n === 1 ? ' other device' : ' other devices') + ' online' : 'no other devices yet'));
+function showOnline(){
+  const p = $('pill');
+  if(room){ p.textContent = 'ONLINE / ' + (room.name || '').toUpperCase(); p.classList.add('on'); }
+  else{ p.textContent = 'OFFLINE'; p.classList.remove('on'); }
+  refreshSendTo(); setLed();
 }
 async function connect(){
   LK = window.LivekitClient;
   if(!LK){ status('LiveKit library failed to load. Check your connection.', true); return; }
   const c = creds();
-  if(!c.ok){ $('needSetup').hidden = false; status('NOT SET UP', true); return; }
-  $('connect').disabled = true; status('Connecting...'); audio();
+  if(!c.ok){ $('needSetup').hidden = false; return; }
+  $('connect').disabled = true; $('connect').textContent = 'Connecting...'; status(''); audio();
   try{
     let token = c.token;
     if(c.forge){
@@ -336,23 +701,22 @@ async function connect(){
     }
     room = new LK.Room({adaptiveStream:false, dynacast:false});
     room.on(LK.RoomEvent.DataReceived, onData)
-        .on(LK.RoomEvent.ParticipantConnected, peers).on(LK.RoomEvent.ParticipantDisconnected, peers)
+        .on(LK.RoomEvent.ParticipantConnected, showOnline).on(LK.RoomEvent.ParticipantDisconnected, showOnline)
         .on(LK.RoomEvent.Reconnecting, () => status('Reconnecting...'))
-        .on(LK.RoomEvent.Reconnected, peers)
+        .on(LK.RoomEvent.Reconnected, () => { status(''); showOnline(); })
         .on(LK.RoomEvent.Disconnected, () => { if(room) goOffline(); });
     await room.connect(c.url, token);
-    $('who').textContent = c.name; $('connect').hidden = true; $('disconnect').hidden = false; $('connect').disabled = false;
-    setLed(); peers();
+    $('connect').hidden = true; $('disconnect').hidden = false; showOnline();
   }catch(e){
-    status('Failed: ' + (e.message || e), true);
+    status('Could not connect: ' + (e.message || e), true);
     try{ await room?.disconnect(); }catch{}
-    room = null; $('connect').disabled = false;
+    room = null; showOnline();
   }
+  $('connect').disabled = false; $('connect').textContent = 'Connect';
 }
 function goOffline(){
-  room = null; rxCount = 0; beep(rxG, false); setLed();
-  $('who').textContent = 'OFFLINE'; $('connect').hidden = false; $('disconnect').hidden = true; $('connect').disabled = false;
-  status('Disconnected');
+  room = null; rxCount = 0; beep(rxG, false);
+  $('connect').hidden = false; $('disconnect').hidden = true; showOnline();
 }
 $('connect').onclick = connect;
 $('disconnect').onclick = async () => { const r = room; room = null; try{ await r?.disconnect(); }catch{} goOffline(); };
@@ -362,6 +726,7 @@ $('disconnect').onclick = async () => { const r = room; room = null; try{ await 
   const c = creds();
   $('needSetup').hidden = c.ok;
   $('sharedTok').hidden = !(c.ok && !c.forge);
+  showOnline(); updateLive(); setMine(); hint('Press the big button to start');
   // a hub with key and secret connects by itself with its own identity; a paired phone waits for a tap
   if(c.ok && c.forge) connect();
 })();
