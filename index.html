@@ -27,6 +27,7 @@
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
     <symbol id="i-talk" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor"/><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="1.5 3.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="3.5" width="6" height="6" rx="1.5"/><rect x="14.5" y="3.5" width="6" height="6" rx="1.5"/><rect x="3.5" y="14.5" width="6" height="6" rx="1.5"/></g><g fill="currentColor"><circle cx="14.8" cy="14.8" r="1.3"/><circle cx="19.6" cy="14.8" r="1.3"/><circle cx="14.8" cy="19.6" r="1.3"/><circle cx="19.6" cy="19.6" r="1.3"/></g></symbol>
     <symbol id="i-house" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="6" r="1.6"/><circle cx="18" cy="6" r="1.6"/><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/><circle cx="6" cy="18" r="1.6"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/></g></symbol>
     <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 8h9M17 8h3M4 16h3M11 16h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle cx="15" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="16" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
     <symbol id="i-guide" viewBox="0 0 24 24"><path d="M12 4v10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="1.5 3.2" stroke-linecap="round"/></symbol>
@@ -54,6 +55,18 @@
 
 <!-- ================= TALK ================= -->
 <section class="tab active" id="tab-talk">
+  <div class="panel" id="welcome">
+    <div class="label"><span>00</span>Welcome</div>
+    <div class="doto big-sm">SET UP IN 3 STEPS</div>
+    <ol class="steps tight">
+      <li><b>Hub:</b> enter the server details once in Setup.</li>
+      <li><b>Hub:</b> choose the speakers to use.</li>
+      <li><b>Phones:</b> show a QR code on the hub and scan it.</li>
+    </ol>
+    <button class="btn solid wide" data-goto="setup">This is the hub</button>
+    <p class="dim small-text" style="margin-top:12px">On a phone? Scan the QR code shown on the hub with your camera and open the link.</p>
+  </div>
+
   <div class="panel">
     <div class="label"><span>01</span>Talk to</div>
     <div class="chips" id="targets"><button class="chip on" data-all>All</button></div>
@@ -96,15 +109,56 @@
   </div>
 </section>
 
+<!-- ================= PAIR ================= -->
+<section class="tab" id="tab-pair">
+  <div class="panel" id="pairNeed">
+    <div class="label"><span>01</span>Pair a phone</div>
+    <p class="dim small-text">Add the server URL, API key and secret on this hub first. Then each phone joins by scanning a code.</p>
+    <button class="btn solid wide" data-goto="setup">Go to Setup</button>
+  </div>
+  <div class="panel" id="pairForm" hidden>
+    <div class="label"><span>01</span>Pair a phone</div>
+    <label for="pairName">Phone name</label>
+    <input id="pairName" placeholder="Anna's phone" autocomplete="off">
+    <button class="btn solid wide" id="pairMake"><svg><use href="#i-qr"/></svg>Generate QR code</button>
+    <p class="mono dim center" id="pairMsg"></p>
+    <div id="pairOut" hidden>
+      <div class="qr" id="qr"></div>
+      <label for="pairLink">Or send this link</label>
+      <input id="pairLink" readonly>
+      <button class="btn ghost wide" id="pairCopy"><svg><use href="#i-copy"/></svg>Copy link</button>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="label"><span>02</span>On the phone</div>
+    <ol class="steps">
+      <li><b>Scan.</b> Open the camera and point it at the code.</li>
+      <li><b>Open the link.</b> The phone joins by itself and asks for the microphone.</li>
+      <li><b>Add to home screen.</b> Then it opens full screen like an app.</li>
+    </ol>
+    <p class="dim small-text">Anyone who scans this code can join your intercom. Do not share the picture.</p>
+  </div>
+</section>
+
 <!-- ================= SETUP ================= -->
 <section class="tab" id="tab-setup">
   <div class="panel">
-    <div class="label"><span>01</span>LiveKit</div>
+    <div class="label"><span>01</span>Server</div>
+    <p class="dim small-text">Enter these once on the hub. Phones get everything from a QR code.</p>
     <label for="lkUrl">Server URL</label>
     <input id="lkUrl" placeholder="wss://your-project.livekit.cloud" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url">
-    <label for="lkToken">Access token</label>
-    <textarea id="lkToken" placeholder="Paste token for this device" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
-    <button class="btn ghost small" data-goto="guide"><svg><use href="#i-guide"/></svg>How do I get these?</button>
+    <label for="lkRoom">Room name</label>
+    <input id="lkRoom" placeholder="house" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <label for="lkKey">API key</label>
+    <input id="lkKey" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
+    <label for="lkSecret">API secret</label>
+    <input id="lkSecret" type="password" autocomplete="off">
+    <p class="mono dim">THE SECRET STAYS IN THIS BROWSER AND IS NEVER PUT IN A QR CODE</p>
+    <details class="adv"><summary>Use a ready-made token instead</summary>
+      <label for="lkToken">Access token</label>
+      <textarea id="lkToken" placeholder="Paste a token for this device" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+    </details>
+    <button class="btn ghost small" data-goto="guide"><svg><use href="#i-guide"/></svg>Where do I find these?</button>
   </div>
 
   <div class="panel">
@@ -123,6 +177,7 @@
       <label class="sw"><span><svg><use href="#i-house"/></svg>Keep screen awake</span><input type="checkbox" id="optWake" checked><i></i></label>
       <label class="sw"><span><svg><use href="#i-set"/></svg>Connect on launch</span><input type="checkbox" id="optAuto"><i></i></label>
     </div>
+    <button class="btn ghost small" id="fsBtn" hidden>Enter full screen</button>
   </div>
 
   <div class="panel">
@@ -155,18 +210,18 @@
 <!-- ================= GUIDE ================= -->
 <section class="tab" id="tab-guide">
   <div class="panel">
-    <div class="label"><span>01</span>Connect LiveKit</div>
+    <div class="label"><span>01</span>Get started</div>
     <ol class="steps">
       <li><b>Create a project.</b> Sign up at <span class="mono">cloud.livekit.io</span> and make a free project.</li>
-      <li><b>Copy the server URL.</b> It looks like <span class="mono">wss://name-abc123.livekit.cloud</span>. Paste it in Setup on every device.</li>
-      <li><b>Create an API key.</b> In project settings open the keys page and create one. Keep the key and the secret.</li>
-      <li><b>Make one token per device.</b> Use the forge below, or the CLI command. Every device uses the same room name and a different identity.</li>
-      <li><b>Paste and connect.</b> Put the token in Setup on that device and press Connect.</li>
+      <li><b>Find your details.</b> Copy the server URL (<span class="mono">wss://...livekit.cloud</span>). In the project settings open the keys page and create an API key. Keep the key and the secret.</li>
+      <li><b>Set up the hub.</b> Open Setup on the hub device, enter the URL, a room name, the key and the secret, then press Connect. The hub makes its own token.</li>
+      <li><b>Add speakers.</b> Pair speakers with the hub, then switch them on under Hub speakers in Setup.</li>
+      <li><b>Pair phones.</b> Open Pair, name the phone, and scan the QR code with its camera.</li>
     </ol>
   </div>
 
   <div class="panel">
-    <div class="label"><span>02</span>Token forge</div>
+    <div class="label"><span>02</span>Manual tokens (advanced)</div>
     <p class="dim small-text">Signs the token inside this page with your API secret. Nothing is sent anywhere and the secret is never saved.</p>
     <label for="tfKey">API key</label><input id="tfKey" autocapitalize="off" spellcheck="false" autocomplete="off">
     <label for="tfSecret">API secret</label><input id="tfSecret" type="password" autocomplete="off">
@@ -218,15 +273,19 @@
 
 </main>
 
+<button class="showui" id="showUi" hidden aria-label="Show controls"><i></i><i></i><i></i>Show</button>
+
 <nav>
   <button data-tab="talk" class="active"><svg><use href="#i-talk"/></svg><span>Talk</span></button>
   <button data-tab="house"><svg><use href="#i-house"/></svg><span>House</span></button>
+  <button data-tab="pair"><svg><use href="#i-qr"/></svg><span>Pair</span></button>
   <button data-tab="setup"><svg><use href="#i-set"/></svg><span>Setup</span></button>
   <button data-tab="guide"><svg><use href="#i-guide"/></svg><span>Guide</span></button>
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.5.7/dist/livekit-client.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="vendor/qrcode.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
 </body>

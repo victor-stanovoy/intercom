@@ -10,12 +10,11 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
-html,body{margin:0;height:100%}
+html,body{margin:0}
 body{
   background:var(--bg);color:var(--fg);font:16px/1.45 var(--sans);
-  display:flex;flex-direction:column;
+  min-height:100vh;min-height:100dvh;
   background-image:radial-gradient(var(--dot) 1px,transparent 1.5px);background-size:16px 16px;
-  padding-top:env(safe-area-inset-top);
 }
 svg{width:20px;height:20px;flex:none}
 .mono{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase}
@@ -24,14 +23,14 @@ svg{width:20px;height:20px;flex:none}
 .small-text{font-size:14px;margin:0 0 6px}
 
 /* header */
-header{display:flex;align-items:center;justify-content:space-between;padding:18px 20px 10px}
+header{position:fixed;top:0;left:0;right:0;z-index:30;display:flex;align-items:center;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top)) 20px 10px;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:transform .3s ease}
 .brand{display:flex;align-items:center;gap:12px}
 .logo{font-size:26px;letter-spacing:.06em}
 .led{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--dim);display:inline-block;transition:.3s}
 .led.on{background:var(--fg);border-color:var(--fg);box-shadow:0 0 0 4px color-mix(in srgb,var(--fg) 14%,transparent)}
 .led.live{background:var(--red);border-color:var(--red);box-shadow:0 0 0 5px color-mix(in srgb,var(--red) 28%,transparent)}
 
-main{flex:1;overflow:auto;padding:8px 16px 120px;width:100%;max-width:640px;margin:0 auto}
+main{padding:calc(72px + env(safe-area-inset-top)) 16px 130px;width:100%;max-width:640px;margin:0 auto}
 .tab{display:none;animation:in .25s ease}
 .tab.active{display:block}
 @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
@@ -167,3 +166,25 @@ nav button.active{background:var(--fg);color:var(--bg)}
 .zone .sw{border:0;padding-bottom:8px}
 .zone .sw span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .zlabel{margin-top:2px}
+
+/* auto-hiding chrome: hides on scroll down, returns only via Show */
+nav{transition:transform .3s ease}
+body.hide-ui header{transform:translateY(-120%)}
+body.hide-ui nav{transform:translate(-50%,180%)}
+.showui{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:40;
+  display:flex;align-items:center;gap:5px;background:var(--fg);color:var(--bg);border:0;border-radius:999px;padding:11px 20px 11px 16px;
+  font:700 11px var(--mono);letter-spacing:.16em;text-transform:uppercase;cursor:pointer;animation:in .25s ease}
+.showui i{width:5px;height:5px;border-radius:50%;background:currentColor;display:block}
+.showui i:last-of-type{margin-right:6px}
+nav button{letter-spacing:.06em}
+
+/* pairing / onboarding */
+.qr{background:#fff;border-radius:26px;padding:12px;margin:18px auto 6px;width:min(100%,340px)}
+.qr svg{display:block;width:100%;height:auto}
+input[readonly]{font:12px var(--mono);color:var(--dim)}
+.adv{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.adv summary{font:11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);cursor:pointer;list-style:none}
+.adv summary::before{content:'+ ';color:var(--red)}
+.adv[open] summary::before{content:'- '}
+.big-sm{font-size:24px;line-height:1.15;margin:2px 0 14px}
+.steps.tight li{padding-bottom:10px}

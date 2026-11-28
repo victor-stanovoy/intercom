@@ -9,6 +9,26 @@ const store = {
   set(k, v){ try{ localStorage.setItem('ic_' + k, JSON.stringify(v)); }catch{} }
 };
 
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64uDec = t => { t = t.replace(/-/g, '+').replace(/_/g, '/'); while(t.length % 4) t += '='; return Uint8Array.from(atob(t), c => c.charCodeAt(0)); };
+const utf8 = s => new TextEncoder().encode(s);
+function slug(t){ return String(t || 'device').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'device'; }
+
+// opened from a pairing QR code: #p=<base64url json>
+let pairedAs = '';
+(function(){
+  const m = location.hash.match(/^#p=([\w-]+)/); if(!m) return;
+  try{
+    const d = JSON.parse(new TextDecoder().decode(b64uDec(m[1])));
+    if(!d.u || !d.t) return;
+    store.set('lkUrl', d.u); store.set('lkToken', d.t); store.set('devName', d.n || ''); store.set('lkRoom', d.r || '');
+    store.set('lkKey', ''); store.set('lkSecret', ''); store.set('optAuto', true); store.set('optHub', false);
+    if(d.s){ store.set('sbUrl', d.s[0]); store.set('sbKey', d.s[1]); }
+    pairedAs = d.n || 'this phone';
+    history.replaceState(null, '', location.pathname + location.search);
+  }catch{}
+})();
+
 let LK = null;                       // LiveKit client lib (loaded from CDN)
 let room = null, sb = null, sbChan = null, heartbeat = null, wakeLock = null;
 let deviceId = store.get('deviceId', null);
@@ -26,13 +46,13 @@ let talking = false;
 function showTab(n){
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x.dataset.tab === n));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + n));
-  window.scrollTo(0, 0); document.querySelector('main').scrollTop = 0;
+  setUi(false); window.scrollTo(0, 0);
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 document.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => showTab(b.dataset.goto));
 
 /* ---------------- settings persistence ---------------- */
-const textFields = {lkUrl:'', lkToken:'', devName:'', devRoom:'', sbUrl:CFG.supabaseUrl || '', sbKey:CFG.supabaseKey || '', tfRoom:'house'};
+const textFields = {lkUrl:'', lkRoom:'', lkKey:'', lkSecret:'', lkToken:'', devName:'', devRoom:'', sbUrl:CFG.supabaseUrl || '', sbKey:CFG.supabaseKey || '', tfRoom:'house'};
 for(const [id, def] of Object.entries(textFields)) $(id).value = store.get(id, def);
 for(const id of ['optMic','optCam','optPlay','optTts','optChime','optOpen','optWake','optAuto','optHub','latch']) $(id).checked = store.get(id, $(id).checked);
 for(const id of [...Object.keys(textFields)]) $(id).addEventListener('change', () => store.set(id, $(id).value.trim()));
@@ -85,11 +105,13 @@ function speak(text){ try{ speechSynthesis.cancel(); speechSynthesis.speak(new S
 async function connect(){
   LK = window.LivekitClient;
   if(!LK){ setStatus('LiveKit library failed to load. Check your connection.', true); return; }
-  const url = $('lkUrl').value.trim(), token = $('lkToken').value.trim();
-  if(!url || !token){ setStatus('Enter the server URL and token in Setup.', true); showTab('setup'); return; }
-  if(!$('devName').value.trim()){ $('devName').value = 'Device ' + deviceId.slice(0, 4); store.set('devName', $('devName').value); }
+  const url = $('lkUrl').value.trim(), key = $('lkKey').value.trim(), secret = $('lkSecret').value.trim();
+  let token = $('lkToken').value.trim();
+  if(!url || (!token && !(key && secret))){ setStatus('Enter the server URL, API key and secret in Setup.', true); showTab('setup'); return; }
+  if(!$('devName').value.trim()){ $('devName').value = 'Hub'; store.set('devName', 'Hub'); }
   $('connect').disabled = true; setStatus('Connecting...');
   try{
+    if(!token) token = await forgeToken(key, secret, $('lkRoom').value.trim() || 'house', slug($('devName').value) + '-' + deviceId.slice(0, 4), $('devName').value.trim(), 30);
     tone([]);                                         // unlock audio on this gesture
     room = new LK.Room({
       adaptiveStream:true, dynacast:true,
@@ -124,7 +146,7 @@ function onConnected(){
   updateHint(); setStatus('Connected to ' + room.name);
   renderTargets(); renderGrid(); registerDevice(true);
   clearInterval(heartbeat); heartbeat = setInterval(() => registerDevice(true), 30000);
-  grabWake(); showTab('talk');
+  grabWake(); refreshGate(); showTab('talk');
 }
 
 async function disconnect(){
@@ -140,7 +162,7 @@ async function disconnect(){
   $('pttHint').textContent = 'CONNECT IN SETUP';
   $('grid').innerHTML = '<p class="mono dim span">NOT CONNECTED</p>';
   $('targets').innerHTML = '<button class="chip on" data-all>All</button>';
-  setStatus('Disconnected');
+  setStatus('Disconnected'); refreshGate();
 }
 $('connect').onclick = connect;
 $('disconnect').onclick = disconnect;
@@ -430,8 +452,6 @@ async function loadRegistry(){
 window.addEventListener('pagehide', () => { if(sb && room) registerDevice(false); });
 
 /* ---------------- token forge (HS256 in the browser) ---------------- */
-const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const utf8 = s => new TextEncoder().encode(s);
 async function forgeToken(key, secret, roomName, identity, name, days){
   const now = Math.floor(Date.now() / 1000);
   const head = b64u(utf8(JSON.stringify({alg:'HS256', typ:'JWT'})));
@@ -445,15 +465,15 @@ async function forgeToken(key, secret, roomName, identity, name, days){
 }
 const tfMsg = (t, bad) => { $('tfStatus').textContent = t; $('tfStatus').style.color = bad ? 'var(--red)' : ''; };
 $('tfMake').onclick = async () => {
-  const key = $('tfKey').value.trim(), secret = $('tfSecret').value.trim(), rm = $('tfRoom').value.trim(), id = $('tfId').value.trim();
+  const key = $('tfKey').value.trim() || $('lkKey').value.trim(), secret = $('tfSecret').value.trim() || $('lkSecret').value.trim(), rm = $('tfRoom').value.trim() || $('lkRoom').value.trim() || 'house', id = $('tfId').value.trim();
   const days = Math.max(1, Math.min(3650, parseInt($('tfDays').value, 10) || 365));
   if(!key || !secret || !rm || !id){ tfMsg('Fill in key, secret, room and identity.', true); return; }
   if(!crypto.subtle){ tfMsg('Needs HTTPS to sign tokens.', true); return; }
   try{ $('tfOut').value = await forgeToken(key, secret, rm, id, id, days); tfMsg('Token ready. Valid ' + days + ' days.'); }
   catch(e){ tfMsg('Failed: ' + e.message, true); }
 };
-async function copyText(t, ok){
-  try{ await navigator.clipboard.writeText(t); tfMsg(ok); }catch{ tfMsg('Copy failed. Select and copy manually.', true); }
+async function copyText(t, ok, set = tfMsg){
+  try{ await navigator.clipboard.writeText(t); set(ok); }catch{ set('Copy failed. Select and copy manually.', true); }
 }
 $('tfCopy').onclick = () => { if($('tfOut').value) copyText($('tfOut').value, 'Copied'); };
 $('tfUse').onclick = () => {
@@ -464,6 +484,61 @@ $('tfUse').onclick = () => {
 };
 $('cliCopy').onclick = () => copyText($('cli').textContent, 'Copied');
 
+/* ---------------- QR pairing ---------------- */
+function qrSvg(text){
+  if(typeof qrcode === 'undefined') throw new Error('QR library missing');
+  const q = qrcode(0, 'L'); q.addData(text, 'Byte'); q.make();
+  const n = q.getModuleCount(), m = 3, size = n + m * 2;
+  const finder = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
+  let out = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="geometricPrecision"><rect width="${size}" height="${size}" fill="#fff"/><g fill="#000">`;
+  for(let r = 0; r < n; r++) for(let c = 0; c < n; c++){
+    if(!q.isDark(r, c)) continue;
+    out += finder(r, c) ? `<rect x="${c + m}" y="${r + m}" width="1.04" height="1.04"/>` : `<circle cx="${c + m + .5}" cy="${r + m + .5}" r=".45"/>`;
+  }
+  return out + '</g></svg>';
+}
+const pairMsg = (t, bad) => { $('pairMsg').textContent = t || ''; $('pairMsg').style.color = bad ? 'var(--red)' : ''; };
+$('pairMake').onclick = async () => {
+  const name = $('pairName').value.trim();
+  if(!name){ pairMsg('Name the phone first.', true); return; }
+  const rm = $('lkRoom').value.trim() || 'house';
+  try{
+    const id = slug(name) + '-' + Math.random().toString(36).slice(2, 6);
+    const token = await forgeToken($('lkKey').value.trim(), $('lkSecret').value.trim(), rm, id, name, 365);
+    const d = {u:$('lkUrl').value.trim(), t:token, n:name, r:rm};
+    const su = $('sbUrl').value.trim(), sk = $('sbKey').value.trim();
+    if(su && sk && (su !== CFG.supabaseUrl || sk !== CFG.supabaseKey)) d.s = [su, sk];
+    const link = location.origin + location.pathname + '#p=' + b64u(utf8(JSON.stringify(d)));
+    $('qr').innerHTML = qrSvg(link); $('pairLink').value = link; $('pairOut').hidden = false;
+    pairMsg(location.protocol === 'file:' ? 'Host the app (for example GitHub Pages) so phones can open this link.' : 'Scan with the phone camera. Valid for 1 year.', location.protocol === 'file:');
+  }catch(e){ pairMsg('Failed: ' + e.message, true); }
+};
+$('pairCopy').onclick = () => copyText($('pairLink').value, 'Link copied', pairMsg);
+
+/* ---------------- onboarding gate ---------------- */
+function refreshGate(){
+  const hasSecret = !!($('lkUrl').value.trim() && $('lkKey').value.trim() && $('lkSecret').value.trim());
+  $('pairNeed').hidden = hasSecret; $('pairForm').hidden = !hasSecret;
+  $('welcome').hidden = !!room || !!($('lkUrl').value.trim() && ($('lkToken').value.trim() || hasSecret));
+}
+['lkUrl', 'lkKey', 'lkSecret', 'lkToken'].forEach(id => $(id).addEventListener('input', refreshGate));
+
+/* ---------------- chrome that hides on scroll down and only returns via Show ---------------- */
+let uiHidden = false, lastY = 0, downAcc = 0;
+function setUi(hide){ uiHidden = hide; document.body.classList.toggle('hide-ui', hide); $('showUi').hidden = !hide; downAcc = 0; }
+window.addEventListener('scroll', () => {
+  const y = Math.max(0, window.scrollY), dy = y - lastY; lastY = y;
+  if(y <= 8){ if(uiHidden) setUi(false); return; }          // at the very top there is nothing to hide behind
+  if(dy > 0){ downAcc += dy; if(downAcc > 28 && !uiHidden) setUi(true); } else downAcc = 0;
+}, {passive:true});
+$('showUi').onclick = () => setUi(false);
+if(document.documentElement.requestFullscreen){
+  $('fsBtn').hidden = false;
+  $('fsBtn').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); };
+}
+
 /* ---------------- start ---------------- */
+refreshGate();
+if(pairedAs){ setStatus('Paired as ' + pairedAs + '. Connecting...'); }
 initSb();
 if($('optAuto').checked && $('lkUrl').value && $('lkToken').value) window.addEventListener('load', () => setTimeout(connect, 400));

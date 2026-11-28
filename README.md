@@ -3,15 +3,18 @@
 A house intercom for phones, tablets and old devices. Audio and video run on LiveKit, the message log and device list on Supabase.
 It is a static site with no build step. Host it with GitHub Pages (HTTPS is required for microphone and camera).
 
-## Connect LiveKit
-1. Create a free project at cloud.livekit.io.
-2. Copy the server URL (`wss://...livekit.cloud`).
-3. Create an API key in the project settings.
-4. Make one token per device with the same room name and a different identity. Use the Token forge in the app's Guide tab, or:
-   `lk token create --api-key KEY --api-secret SECRET --join --room house --identity kitchen --valid-for 8760h`
-5. On each device open Setup, paste the URL and token, name the device and press Connect.
+## Set up (hub first)
+1. Create a free project at cloud.livekit.io. Copy the server URL and create an API key.
+2. On the hub device open Setup, enter the server URL, a room name, the API key and secret, then press Connect. The hub makes its own token.
+3. Pair speakers with the hub (Bluetooth or Alexa) and switch them on under Hub speakers.
+4. Open Pair, name a phone, and scan the QR code with its camera. The phone joins by itself. Add it to the home screen for full screen.
+
+The API secret stays in the hub's browser and is never put in a QR code. The code carries only a per-phone token.
+Anyone who scans a code can join your intercom, so do not share the picture. Manual tokens still work (Setup, "Use a ready-made token instead").
 
 ## Features
+- QR pairing: the hub signs a token per phone and shows a scannable dot-matrix code
+- Header and bottom bar slide away when scrolling down and only return with the Show button
 - Hold-to-talk (or latch) to everyone, or to selected devices only
 - Call button with chime, vibration and a full-screen alert on the other end
 - Text messages, spoken aloud on receiving devices, logged to Supabase
